@@ -62,14 +62,18 @@ Root Keys (47 keys):
 ### Table 1: Multi-Block Size Sensitivity Analysis (Approach A: Standard B+ Tree)
 | Block Size ($B$) | Records / Block | Total Data Blocks | Tree Height | Total Index Nodes | Index Nodes Accessed | Linear Scan Time | B+ Tree Retrieval Time |
 |:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
-| **100 B** | 2 | 13,326 | 6 | 10,191 | 1,943 | 133.08 ms | 18.87 ms |
-| **200 B** | 5 | 5,331 | 4 | 3,899 | 817 | 60.38 ms | 8.76 ms |
-| **400 B** | 10 | 2,666 | 3 | 1,596 | 343 | 22.27 ms | 3.10 ms |
-| **512 B** | 14 | 1,904 | 3 | 1,234 | 265 | 22.37 ms | 2.85 ms |
+| **100 B** | 2 | 13,326 | 6 | 10,191 | 1,943 | 103.57 ms | 16.65 ms |
+| **200 B** | 5 | 5,331 | 4 | 3,899 | 817 | 42.01 ms | 7.05 ms |
+| **400 B** | 10 | 2,666 | 3 | 1,596 | 343 | 20.86 ms | 3.23 ms |
+| **512 B** | 13 | 2,051 | 3 | 1,234 | 265 | 16.31 ms | 2.33 ms |
+| **1024 B** | 28 | 952 | 3 | 539 | 116 | 7.77 ms | 2.00 ms |
+| **2048 B** | 56 | 476 | 2 | 241 | 55 | 3.83 ms | 0.61 ms |
+| **4096 B** | 113 | 236 | 2 | 116 | 27 | 1.95 ms | **0.30 ms** |
 
 #### Key Insights for Report:
-1. **Tree Height vs. Block Size**: Increasing block size from 100B to 400B dramatically reduces tree height from **6 levels down to 3 levels**, directly cutting index traversal I/O by over **82%** (from 1,943 nodes down to 343 nodes).
-2. **Storage Consolidation**: At 512B, records per block reaches 14, reducing total data blocks by ~85% compared to 100B blocks.
+1. **Tree Height vs. Block Size**: Increasing block size from 100B to 2,048B/4,096B causes the B+ tree height to drop from **6 levels down to just 2 levels**. Total index nodes shrink from 10,191 blocks down to **only 116 blocks**!
+2. **I/O Reduction**: Index nodes accessed during range queries drop from 1,943 nodes to **only 27 nodes** (a **98.6% I/O reduction**).
+3. **Diminishing Returns**: At 2,048B and 4,096B, tree height stays constant at 2 levels (since height cannot drop below 2 without the root being a leaf). However, linear scan and range retrieval times continue to benefit from reduced OS system call overhead.
 
 ---
 

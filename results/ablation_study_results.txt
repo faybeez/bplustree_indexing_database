@@ -6,10 +6,13 @@
 ### Multi-Block Size Comparison Table (Approach A: Standard B+ Tree)
 | Block Size (B) | Recs/Block | Data Blocks | Tree Height | Total Index Nodes | Index Accessed | Linear Time (ms) | B+ Tree Time (ms) |
 |---|---|---|---|---|---|---|---|
-| 100 B | 2 | 13326 | 6 | 10191 | 1943 | 52.26 ms | 7.90 ms |
-| 200 B | 5 | 5331 | 4 | 3899 | 817 | 20.62 ms | 3.55 ms |
-| 400 B | 10 | 2666 | 3 | 1596 | 343 | 17.60 ms | 3.30 ms |
-| 512 B | 14 | 1904 | 3 | 1234 | 265 | 12.51 ms | 2.02 ms |
+| 100 B | 2 | 13326 | 6 | 10191 | 1943 | 118.49 ms | 18.67 ms |
+| 200 B | 5 | 5331 | 4 | 3899 | 817 | 47.58 ms | 7.06 ms |
+| 400 B | 10 | 2666 | 3 | 1596 | 343 | 24.53 ms | 3.71 ms |
+| 512 B | 13 | 2051 | 3 | 1234 | 265 | 18.88 ms | 2.85 ms |
+| 1024 B | 28 | 952 | 3 | 539 | 116 | 8.99 ms | 1.24 ms |
+| 2048 B | 56 | 476 | 2 | 241 | 55 | 4.51 ms | 0.68 ms |
+| 4096 B | 113 | 236 | 2 | 116 | 27 | 2.28 ms | 0.36 ms |
 
 ### Approach A vs. Approach B Comparison (at Block Size = 400 B)
 | Metric | Approach A (Standard Duplicate Keys) | Approach B (Inverted Bucket List) |
@@ -19,6 +22,6 @@
 | **Tree Height (Levels)** | 3 levels | 2 levels |
 | **Index Nodes Accessed** | 343 nodes | 6 nodes (+ 228 bucket blocks) |
 | **Matching Records Returned** | 6054 records | 6054 records |
-| **Retrieval Time** | 2.35 ms | 0.94 ms |
+| **Retrieval Time** | 3.23 ms | 2.34 ms |
 =========================================================================================================
 

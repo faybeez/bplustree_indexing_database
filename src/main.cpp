@@ -161,6 +161,9 @@ void run_ablation_study(const std::string& dataset_path) {
     test_b_size(std::integral_constant<size_t, 200>{});
     test_b_size(std::integral_constant<size_t, 400>{});
     test_b_size(std::integral_constant<size_t, 512>{});
+    test_b_size(std::integral_constant<size_t, 1024>{});
+    test_b_size(std::integral_constant<size_t, 2048>{});
+    test_b_size(std::integral_constant<size_t, 4096>{});
 
     std::cout << "\n### Approach A vs. Approach B Comparison (at Block Size = 400 B)\n";
     {
@@ -229,7 +232,7 @@ int main(int argc, char* argv[]) {
             } else if (arg == "--help") {
                 std::cout << "Usage: " << argv[0] << " [options]\n"
                           << "Options:\n"
-                          << "  --block-size <bytes>   Set block size: 100, 200, 400 (default), 512\n"
+                          << "  --block-size <bytes>   Set block size: 100, 200, 400 (default), 512, 1024, 2048, 4096\n"
                           << "  --threshold <float>    Query threshold: default 0.5\n"
                           << "  --dataset <filepath>   Dataset path: default games.txt\n"
                           << "  --ablation             Run comprehensive multi-size and duplicate key ablation\n"
@@ -248,8 +251,11 @@ int main(int argc, char* argv[]) {
             case 200: run_pipeline<200>(dataset, threshold); break;
             case 400: run_pipeline<400>(dataset, threshold); break;
             case 512: run_pipeline<512>(dataset, threshold); break;
+            case 1024: run_pipeline<1024>(dataset, threshold); break;
+            case 2048: run_pipeline<2048>(dataset, threshold); break;
+            case 4096: run_pipeline<4096>(dataset, threshold); break;
             default:
-                std::cerr << "Unsupported block size: " << block_size << ". Supported: 100, 200, 400, 512.\n";
+                std::cerr << "Unsupported block size: " << block_size << ". Supported: 100, 200, 400, 512, 1024, 2048, 4096.\n";
                 return 1;
         }
 
