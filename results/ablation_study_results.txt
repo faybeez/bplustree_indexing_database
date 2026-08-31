@@ -1,0 +1,24 @@
+﻿
+=========================================================================================================
+      COMPREHENSIVE ABLATION STUDY: MULTI-BLOCK SIZES & DUPLICATE KEY ARCHITECTURES                       
+=========================================================================================================
+
+### Multi-Block Size Comparison Table (Approach A: Standard B+ Tree)
+| Block Size (B) | Recs/Block | Data Blocks | Tree Height | Total Index Nodes | Index Accessed | Linear Time (ms) | B+ Tree Time (ms) |
+|---|---|---|---|---|---|---|---|
+| 100 B | 2 | 13326 | 6 | 10191 | 1943 | 52.26 ms | 7.90 ms |
+| 200 B | 5 | 5331 | 4 | 3899 | 817 | 20.62 ms | 3.55 ms |
+| 400 B | 10 | 2666 | 3 | 1596 | 343 | 17.60 ms | 3.30 ms |
+| 512 B | 14 | 1904 | 3 | 1234 | 265 | 12.51 ms | 2.02 ms |
+
+### Approach A vs. Approach B Comparison (at Block Size = 400 B)
+| Metric | Approach A (Standard Duplicate Keys) | Approach B (Inverted Bucket List) |
+|---|---|---|
+| **Indexed Keys** | 26,552 keys | 363 unique keys |
+| **B+ Tree Nodes** | 1596 nodes | 12 nodes (+ 774 bucket blocks) |
+| **Tree Height (Levels)** | 3 levels | 2 levels |
+| **Index Nodes Accessed** | 343 nodes | 6 nodes (+ 228 bucket blocks) |
+| **Matching Records Returned** | 6054 records | 6054 records |
+| **Retrieval Time** | 2.35 ms | 0.94 ms |
+=========================================================================================================
+
