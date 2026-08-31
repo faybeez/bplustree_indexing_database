@@ -223,7 +223,8 @@ sc3020-project-1/
 │   └── data_dictionary.md      # Full basketball domain data dictionary
 │
 └── docs/                       # Architectural documentation
-    └── design_decisions.md     # All 8 architectural design decisions & rationales
+    ├── design_decisions.md     # All 8 architectural design decisions & rationales
+    └── storage_organization_theory.md # Textbook storage theory: unspanned blocks & 3 record cases
 ```
 
 ---
