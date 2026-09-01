@@ -6,6 +6,14 @@ The system is implemented in **Modern C++ (C++17)** with zero external dependenc
 
 ---
 
+## 🚀 Quick Navigation for Collaborators & Evaluators
+* 📋 **[Assignment PDF Mapping Guide](docs/ASSIGNMENT_MAPPING_GUIDE.md)**: Direct question-by-question mapping showing where each PDF requirement is implemented and the exact numbers to cite in your report.
+* 📚 **[Theoretical Storage Architecture](docs/storage_organization_theory.md)**: Textbook-level rationale covering unspanned blocks, Heap file organization, and the 3 canonical field-packing cases.
+* 📊 **[Experimental Results & Tables](results/EXPERIMENTAL_RESULTS.md)**: Pre-formatted tables and benchmarks ready for the 20-page report.
+* 🏗️ **[Design Decisions Log](docs/design_decisions.md)**: Architectural justifications for C++, block sizing, and duplicate key handling.
+
+---
+
 ## Table of Contents
 1. [Project Overview](#project-overview)
 2. [Environmental Dependencies & Prerequisites](#environmental-dependencies--prerequisites)
