@@ -35,6 +35,6 @@ struct RecordID {
 };
 
 // Default simulated disk parameters
-constexpr size_t DEFAULT_BLOCK_SIZE = 400; // Default: 400 bytes
+constexpr size_t DEFAULT_BLOCK_SIZE = 400; // default block size if not specified
 
 #endif // CONFIG_HPP

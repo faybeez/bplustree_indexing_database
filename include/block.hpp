@@ -9,16 +9,15 @@
 
 #pragma pack(push, 1)
 
-// Block Header (8 bytes)
+// Block Header (4 bytes)
 struct BlockHeader {
     uint16_t num_records{0}; // Active records in block
     uint16_t block_id{0};    // Logical block number
-    uint32_t reserved{0};
 };
 
 #pragma pack(pop)
 
-static_assert(sizeof(BlockHeader) == 8, "BlockHeader must be exactly 8 bytes");
+static_assert(sizeof(BlockHeader) == 4, "BlockHeader must be exactly 4 bytes");
 
 // Exact BLOCK_SIZE on-disk block layout supporting any block size up to 4096+ bytes
 template <size_t BLOCK_SIZE>

@@ -29,7 +29,7 @@ public:
 
     ~StorageManager() = default;
 
-    // Ingests TSV dataset into disk blocks
+    // load dataset into disk blocks
     std::vector<std::pair<RecordID, float>> load_data(const std::string& tsv_path) {
         std::ifstream file(tsv_path);
         if (!file.is_open()) {
@@ -37,7 +37,7 @@ public:
         }
 
         std::string line;
-        // Skip header line
+        // skip header line
         if (!std::getline(file, line)) return {};
 
         std::vector<std::pair<RecordID, float>> indexed_records;
