@@ -14,10 +14,10 @@
 // helper functions to convert between unix epoch and dd/mm/yyyy format
 std::string unixToDDMMYYYY(std::int32_t unix_time)
 {
-    // Convert int32_t to time_t
+    // convert int32_t to time_t
     std::time_t t = static_cast<std::time_t>(unix_time);
 
-    // Get local time structure (use std::gmtime for UTC)
+    // get local time structure (use std::gmtime for UTC)
     std::tm *tm_ptr = std::localtime(&t);
 
     if (tm_ptr == nullptr)
@@ -25,7 +25,7 @@ std::string unixToDDMMYYYY(std::int32_t unix_time)
         return "Invalid time";
     }
 
-    // Format the date as dd/mm/yyyy
+    // format the date as dd/mm/yyyy
     char buffer[11];
     std::strftime(buffer, sizeof(buffer), "%d/%m/%Y", tm_ptr);
 
@@ -37,7 +37,7 @@ std::uint32_t DDMMYYYYToUnix(const std::string &date_str)
     std::tm t = {};
     std::istringstream ss(date_str);
 
-    // Parse the string using the DD/MM/YYYY format
+    // parse the string using the DD/MM/YYYY format
     ss >> std::get_time(&t, "%d/%m/%Y");
 
     if (ss.fail())
@@ -51,8 +51,7 @@ std::uint32_t DDMMYYYYToUnix(const std::string &date_str)
     t.tm_sec = 0;
     t.tm_isdst = -1; // Not considering daylight saving time
 
-    // Convert std::tm to Unix epoch time (seconds since Jan 1, 1970)
-    // Note: mktime interprets the time in the system's local time zone.
+    // note: mktime interprets the time in the system's local time zone
     std::time_t epoch_time = std::mktime(&t);
 
     return static_cast<std::uint32_t>(epoch_time);

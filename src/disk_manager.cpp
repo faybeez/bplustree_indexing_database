@@ -45,6 +45,7 @@ void DiskManager::flush() {
     }
 }
 
+// reads a block of data from the specified block id into the buffer
 bool DiskManager::read_block(block_id_t block_id, void* buffer) {
     if (!file_.is_open() || block_id >= total_blocks_) {
         return false;
@@ -53,6 +54,7 @@ bool DiskManager::read_block(block_id_t block_id, void* buffer) {
     file_.seekg(static_cast<std::streamoff>(block_id) * block_size_, std::ios::beg);
     file_.read(reinterpret_cast<char*>(buffer), block_size_);
 
+    // check if read was successful (read 1 block amount of bytes)
     if (file_.gcount() != static_cast<std::streamsize>(block_size_)) {
         file_.clear();
         return false;
@@ -63,12 +65,15 @@ bool DiskManager::read_block(block_id_t block_id, void* buffer) {
     return true;
 }
 
+// writes a block of data from the buffer to the specified block id
 bool DiskManager::write_block(block_id_t block_id, const void* buffer) {
     if (!file_.is_open()) return false;
 
+    // finds to the position of the start of the block id (block_id * block size)
     file_.seekp(static_cast<std::streamoff>(block_id) * block_size_, std::ios::beg);
     file_.write(reinterpret_cast<const char*>(buffer), block_size_);
 
+    // check if write was successful
     if (!file_.good()) {
         file_.clear();
         return false;
@@ -83,6 +88,7 @@ bool DiskManager::write_block(block_id_t block_id, const void* buffer) {
     return true;
 }
 
+// allocates a new block on disk and returns its block id - with optional initial data write
 block_id_t DiskManager::allocate_block(const void* initial_data) {
     block_id_t new_block_id = static_cast<block_id_t>(total_blocks_);
     

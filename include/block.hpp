@@ -19,7 +19,6 @@ struct BlockHeader {
 
 static_assert(sizeof(BlockHeader) == 4, "BlockHeader must be exactly 4 bytes");
 
-// Exact BLOCK_SIZE on-disk block layout supporting any block size up to 4096+ bytes
 template <size_t BLOCK_SIZE>
 struct Block {
     static constexpr size_t HEADER_SIZE = sizeof(BlockHeader);
@@ -75,6 +74,7 @@ struct Block {
         return header().num_records >= MAX_RECORDS;
     }
 
+    // check if a slot is filled - true if slot has a valid record
     bool is_slot_valid(slot_id_t slot) const {
         if (slot >= MAX_RECORDS) return false;
         return (bitmap()[slot / 8] & (1U << (slot % 8))) != 0;

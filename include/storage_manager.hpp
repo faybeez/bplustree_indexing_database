@@ -50,11 +50,11 @@ public:
         while (std::getline(file, line)) {
             if (line.empty()) continue;
 
-            Record rec = Record::from_tsv(line);
+            Record rec = Record::from_tsv(line); // read record, instantiate new object for each line
             slot_id_t slot;
 
-            if (!current_block.insert_record(rec, slot)) {
-                // Current block is full, flush to disk
+            if (!current_block.insert_record(rec, slot)) { // tries to insert record, if false = current block is full
+                // flush to disk
                 disk_manager_->write_block(current_block_id, current_block.data);
                 current_block_id = disk_manager_->allocate_block();
 
@@ -63,7 +63,7 @@ public:
                 current_block.header().block_id = current_block_id;
                 current_block.insert_record(rec, slot);
             }
-
+            // create a mock record pointer (for indexing)
             RecordID rid{current_block_id, slot};
             // If fg_pct_home is valid (not null sentinel), add to indexable list
             if (rec.fg_pct_home >= 0.0f) {
@@ -96,12 +96,11 @@ public:
     // Logically delete a record from disk
     bool delete_record(const RecordID& rid) {
         BlockType blk;
-        if (!disk_manager_->read_block(rid.block_id, blk.data)) return false;
+        if (!disk_manager_->read_block(rid.block_id, blk.data)) return false; // try and read the block containing the record
 
-        if (!blk.delete_record(rid.slot_id)) return false;
+        if (!blk.delete_record(rid.slot_id)) return false;  // try and delete the record from the block (logical deletion using bitmap)
 
-        // Write back updated block with tombstone bit cleared
-        return disk_manager_->write_block(rid.block_id, blk.data);
+        return disk_manager_->write_block(rid.block_id, blk.data); // write the updated block back to disk
     }
 
     // Brute-force linear scan baseline for Task 3 comparison
@@ -141,17 +140,17 @@ public:
         return res;
     }
 
-    // Task 1 Required Statistics
+    // report task 1 statistics
     void report_task_1_statistics() const {
         std::cout << "\n========================================\n";
         std::cout << "        TASK 1: STORAGE STATISTICS       \n";
         std::cout << "========================================\n";
-        std::cout << "• Block Size:                 " << BLOCK_SIZE << " bytes\n";
-        std::cout << "• Size of a Record:           " << sizeof(Record) << " bytes\n";
-        std::cout << "• Total Number of Records:    " << total_records_ << "\n";
-        std::cout << "• Records Stored in a Block:  " << BlockType::MAX_RECORDS << " records\n";
-        std::cout << "• Number of Blocks for Data:  " << disk_manager_->get_total_blocks() << " blocks\n";
-        std::cout << "• Total Data Storage Size:    " << (disk_manager_->get_total_blocks() * BLOCK_SIZE) / 1024.0 << " KB\n";
+        std::cout << "Block Size:                 " << BLOCK_SIZE << " bytes\n";
+        std::cout << "Size of a Record:           " << sizeof(Record) << " bytes\n";
+        std::cout << "Total Number of Records:    " << total_records_ << "\n";
+        std::cout << "Records Stored in a Block:  " << BlockType::MAX_RECORDS << " records\n";
+        std::cout << "Number of Blocks for Data:  " << disk_manager_->get_total_blocks() << " blocks\n";
+        std::cout << "Total Data Storage Size:    " << (disk_manager_->get_total_blocks() * BLOCK_SIZE) / 1024.0 << " KB\n";
         std::cout << "========================================\n\n";
     }
 

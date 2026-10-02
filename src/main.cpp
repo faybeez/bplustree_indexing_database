@@ -18,24 +18,20 @@ void run_pipeline(const std::string& dataset_path, float threshold) {
     std::cout << "     RUNNING PIPELINE WITH BLOCK SIZE = " << BLOCK_SIZE << " BYTES\n";
     std::cout << "===============================================================\n";
 
-    std::string data_disk_path = "data_disk_" + std::to_string(BLOCK_SIZE) + ".bin";
-    std::string index_disk_path = "index_disk_" + std::to_string(BLOCK_SIZE) + ".bin";
+    std::string data_disk_path = "storage/data_disk_" + std::to_string(BLOCK_SIZE) + ".bin";
+    std::string index_disk_path = "storage/index_disk_" + std::to_string(BLOCK_SIZE) + ".bin";
 
     // Clean up any stale files
     std::remove(data_disk_path.c_str());
     std::remove(index_disk_path.c_str());
 
-    // -------------------------------------------------------------
-    // TASK 1: Storage Component
-    // -------------------------------------------------------------
+    // task 1: load data
     StorageManager<BLOCK_SIZE> sm(data_disk_path);
-    auto indexed_records = sm.load_data(dataset_path);
+    std::vector<std::pair<RecordID, float>> indexed_records = sm.load_data(dataset_path);
 
     sm.report_task_1_statistics();
 
-    // -------------------------------------------------------------
-    // TASK 2: B+ Tree Indexing Component
-    // -------------------------------------------------------------
+    // task 2: build B+ tree index
     auto t2_start = std::chrono::high_resolution_clock::now();
     BPlusTree<BLOCK_SIZE> tree(index_disk_path);
 
@@ -46,11 +42,9 @@ void run_pipeline(const std::string& dataset_path, float threshold) {
     std::chrono::duration<double, std::milli> t2_build_ms = t2_end - t2_start;
 
     tree.report_task_2_statistics();
-    std::cout << "• Tree Build Time:            " << t2_build_ms.count() << " ms\n\n";
+    std::cout << "Tree Build Time:            " << t2_build_ms.count() << " ms\n\n";
 
-    // -------------------------------------------------------------
-    // TASK 3: Query & Deletion (3-Phase Execution Pipeline)
-    // -------------------------------------------------------------
+    // task 3: query and deletion
     std::cout << "===============================================================\n";
     std::cout << "   TASK 3: QUERY & DELETION (FG_PCT_home > " << std::fixed << std::setprecision(1) << threshold << ")\n";
     std::cout << "===============================================================\n";
@@ -128,8 +122,8 @@ void run_ablation_study(const std::string& dataset_path) {
 
     auto test_b_size = [&](auto b_tag) {
         constexpr size_t B = decltype(b_tag)::value;
-        std::string d_path = "ablation_data_" + std::to_string(B) + ".bin";
-        std::string i_path = "ablation_idx_" + std::to_string(B) + ".bin";
+        std::string d_path = "storage/ablation_data_" + std::to_string(B) + ".bin";
+        std::string i_path = "storage/ablation_idx_" + std::to_string(B) + ".bin";
         std::remove(d_path.c_str());
         std::remove(i_path.c_str());
 
@@ -168,10 +162,10 @@ void run_ablation_study(const std::string& dataset_path) {
     std::cout << "\n### Approach A vs. Approach B Comparison (at Block Size = 400 B)\n";
     {
         constexpr size_t B = 400;
-        std::string d_path = "ablation_data_comp.bin";
-        std::string ia_path = "ablation_ia.bin";
-        std::string ib_path = "ablation_ib.bin";
-        std::string bkt_path = "ablation_bkt.bin";
+        std::string d_path = "storage/ablation_data_comp.bin";
+        std::string ia_path = "storage/ablation_ia.bin";
+        std::string ib_path = "storage/ablation_ib.bin";
+        std::string bkt_path = "storage/ablation_bkt.bin";
 
         std::remove(d_path.c_str());
         std::remove(ia_path.c_str());

@@ -12,9 +12,9 @@
 
 #pragma pack(push, 1)
 
-// Bucket Block on disk for storing lists of RecordIDs for duplicate keys
+// Overflow Block on disk for storing lists of RecordIDs for duplicate keys
 template <size_t BLOCK_SIZE>
-struct BucketBlock {
+struct OverflowBlock {
     static constexpr size_t HEADER_SIZE = sizeof(block_id_t) + sizeof(uint16_t) + sizeof(uint16_t);
     static constexpr size_t MAX_RIDS = (BLOCK_SIZE >= HEADER_SIZE + sizeof(RecordID)) 
                                      ? ((BLOCK_SIZE - HEADER_SIZE) / sizeof(RecordID)) 
@@ -28,7 +28,7 @@ struct BucketBlock {
                        ? BLOCK_SIZE - HEADER_SIZE - (MAX_RIDS * sizeof(RecordID)) 
                        : 1];
 
-    BucketBlock() {
+    OverflowBlock() {
         std::memset(this, 0, BLOCK_SIZE);
         next_bucket = INVALID_BLOCK_ID;
     }
@@ -89,7 +89,7 @@ template <size_t BLOCK_SIZE>
 class BPlusTreeBucket {
 public:
     using NodeType = BucketNode<BLOCK_SIZE>;
-    using BucketType = BucketBlock<BLOCK_SIZE>;
+    using BucketType = OverflowBlock<BLOCK_SIZE>;
 
     static constexpr size_t INTERNAL_N = NodeType::INTERNAL_N;
     static constexpr size_t LEAF_N = NodeType::LEAF_N;
