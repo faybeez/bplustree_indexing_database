@@ -25,19 +25,19 @@ struct Block {
     static constexpr size_t RECORD_SIZE = sizeof(Record);
     
     // First estimate capacity
-    static constexpr size_t RAW_MAX = (BLOCK_SIZE >= HEADER_SIZE + RECORD_SIZE) 
-                                    ? ((BLOCK_SIZE - HEADER_SIZE) / RECORD_SIZE) 
-                                    : 0;
+    static constexpr size_t RAW_MAX = (BLOCK_SIZE >= HEADER_SIZE)
+        ? ((BLOCK_SIZE - HEADER_SIZE + RECORD_SIZE - 1) / RECORD_SIZE)
+        : 0;
 
-    // Bitmap bytes required to track RAW_MAX records (1 bit per record)
-    static constexpr size_t BITMAP_BYTES = (RAW_MAX + 7) / 8;
+    // bitmap bytes - add 31 to simulate ceiling function
+    static constexpr size_t BITMAP_BYTES = ((RAW_MAX + 31) / 32) * 4;
 
     // True MAX_RECORDS accounting for bitmap size inside the header area
-    static constexpr size_t MAX_RECORDS = (BLOCK_SIZE >= HEADER_SIZE + BITMAP_BYTES + RECORD_SIZE)
-                                        ? ((BLOCK_SIZE - HEADER_SIZE - BITMAP_BYTES) / RECORD_SIZE)
+    static constexpr size_t MAX_RECORDS = (BLOCK_SIZE >= HEADER_SIZE + BITMAP_BYTES)
+                                        ? ((BLOCK_SIZE - HEADER_SIZE - BITMAP_BYTES + RECORD_SIZE - 1) / RECORD_SIZE)
                                         : 0;
 
-    static constexpr size_t ACTUAL_BITMAP_BYTES = (MAX_RECORDS + 7) / 8;
+    static constexpr size_t ACTUAL_BITMAP_BYTES = ((MAX_RECORDS + 31) / 32) * 4;
     static constexpr size_t DATA_OFFSET = HEADER_SIZE + ACTUAL_BITMAP_BYTES;
 
     alignas(4) uint8_t data[BLOCK_SIZE];
