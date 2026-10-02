@@ -199,12 +199,12 @@ public:
         std::cout << "\n=======================================================\n";
         std::cout << "   APPROACH B: DEDUPLICATED INVERTED BUCKET B+ TREE    \n";
         std::cout << "=======================================================\n";
-        std::cout << "• Parameter n (Internal Nodes): " << INTERNAL_N << " keys\n";
-        std::cout << "• Parameter n (Leaf Nodes):     " << LEAF_N << " unique keys\n";
-        std::cout << "• Total B+ Tree Nodes:          " << index_disk_->get_total_blocks() << " blocks\n";
-        std::cout << "• Total Chained Bucket Blocks:  " << bucket_disk_->get_total_blocks() << " blocks\n";
-        std::cout << "• Tree Height (Levels):         " << tree_height_ << " levels\n";
-        std::cout << "• Root Keys:                    ";
+        std::cout << "Parameter n (Internal Nodes): " << INTERNAL_N << " keys\n";
+        std::cout << "Parameter n (Leaf Nodes):     " << LEAF_N << " unique keys\n";
+        std::cout << "Total B+ Tree Nodes:          " << index_disk_->get_total_blocks() << " blocks\n";
+        std::cout << "Total Chained Bucket Blocks:  " << bucket_disk_->get_total_blocks() << " blocks\n";
+        std::cout << "Tree Height (Levels):         " << tree_height_ << " levels\n";
+        std::cout << "Root Keys:                    ";
         print_root_keys();
         std::cout << "\n=======================================================\n\n";
     }

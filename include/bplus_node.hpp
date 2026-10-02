@@ -12,7 +12,7 @@
 struct NodeHeader
 {
     uint8_t is_leaf{0};                     // 1 byte - 1 if leaf node, 0 if internal node
-    uint8_t pad{0};                         // 1 byte - padding for alignment
+    uint8_t is_root{0};                     // 1 byte - 1 if root
     uint16_t num_keys{0};                   // 2 bytes - Current number of valid keys
     block_id_t block_id{INVALID_BLOCK_ID};  // 4 bytes - Physical block id on disk
     block_id_t parent_id{INVALID_BLOCK_ID}; // 4 bytes - Parent block id
@@ -27,13 +27,9 @@ struct BPlusNode
 {
     static constexpr size_t HEADER_SIZE = sizeof(NodeHeader);
 
-    // Internal node capacity:
+    // internal node capacity:
     // block size has to be at least: 1 node header + 1 key + 2 pointers
-    if (BLOCK_SIZE < HEADER_SIZE + sizeof(key_t) + 2 * sizeof(RecordID))
-    {
-        static_assert(BLOCK_SIZE >= HEADER_SIZE + sizeof(key_t) + 2 * sizeof(RecordID),
-                      "Block size too small for BPlusNode.");
-    }
+    static_assert(BLOCK_SIZE >= HEADER_SIZE + sizeof(key_t) + 2 * sizeof(RecordID), "Block size too small for BPlusNode.");
 
     // internal node capacity:
     // Header(12) + n * sizeof(key_t) + (n+1) * sizeof(RecordID) <= BLOCK_SIZE
@@ -61,11 +57,13 @@ struct BPlusNode
     }
 
     bool is_leaf() const { return header().is_leaf == 1; }
+    bool is_root() const { return header().is_root == 1; }
     uint16_t num_keys() const { return header().num_keys; }
     block_id_t block_id() const { return header().block_id; }
     block_id_t parent_id() const { return header().parent_id; }
 
     void set_leaf(bool leaf) { header().is_leaf = leaf ? 1 : 0; }
+    void set_root(bool root) { header().is_root = root ? 1 : 0; }
     void set_num_keys(uint16_t n) { header().num_keys = n; }
     void set_block_id(block_id_t bid) { header().block_id = bid; }
     void set_parent_id(block_id_t pid) { header().parent_id = pid; }

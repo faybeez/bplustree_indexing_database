@@ -12,70 +12,87 @@
 #include <cassert>
 
 template <size_t BLOCK_SIZE>
-class BPlusTree {
+class BPlusTree
+{
 public:
     using NodeType = BPlusNode<BLOCK_SIZE>;
     static constexpr size_t INTERNAL_N = NodeType::INTERNAL_N;
     static constexpr size_t LEAF_N = NodeType::LEAF_N;
 
-    explicit BPlusTree(const std::string& index_filepath)
-        : disk_manager_(std::make_unique<DiskManager>(index_filepath, BLOCK_SIZE)) {
-        
-        if (disk_manager_->get_total_blocks() == 0) {
-            // New tree: initialize an empty leaf root node
+    // constructor
+    explicit BPlusTree(const std::string &index_filepath)
+        : disk_manager_(std::make_unique<DiskManager>(index_filepath, BLOCK_SIZE)) // depends on disk manager
+    {
+
+        if (disk_manager_->get_total_blocks() == 0) // if no tree: initialization starts
+        {
             root_block_id_ = disk_manager_->allocate_block();
             NodeType root_node;
             root_node.set_leaf(true);
+            root_node.set_root(true);
             root_node.set_num_keys(0);
             root_node.set_block_id(root_block_id_);
             root_node.set_parent_id(INVALID_BLOCK_ID);
             root_node.next_leaf() = INVALID_BLOCK_ID;
-            root_node.prev_leaf() = INVALID_BLOCK_ID;
 
             disk_manager_->write_block(root_block_id_, root_node.data);
             tree_height_ = 1;
             total_nodes_ = 1;
-        } else {
-            // Existing tree: root is assumed at block 0 initially
-            root_block_id_ = 0;
+        }
+        else // existing tree, finds root block
+        {
+            // check all blocks to find root block
+            root_block_id_ = find_root_block();
+
+            if (root_block_id_ == INVALID_BLOCK_ID)
+            {
+                throw std::runtime_error(
+                    "B+ tree root node not found");
+            }
             NodeType root_node;
             disk_manager_->read_block(root_block_id_, root_node.data);
-            // Height calculation can be done via traversal
+            // height calculation via traversal
             compute_tree_metrics();
         }
     }
 
     ~BPlusTree() = default;
 
-    // Parameter n accessor
+    // access to params
     size_t get_internal_n() const { return INTERNAL_N; }
     size_t get_leaf_n() const { return LEAF_N; }
     size_t get_total_nodes() const { return total_nodes_; }
     size_t get_tree_height() const { return tree_height_; }
     block_id_t get_root_id() const { return root_block_id_; }
 
-    DiskManager* get_disk_manager() { return disk_manager_.get(); }
+    DiskManager *get_disk_manager() { return disk_manager_.get(); }
 
-    // Task 2 Required: Insert key and RecordID
-    void insert(key_t key, const RecordID& rid) {
+    // insert key + record pointer
+    void insert(key_t key, const RecordID &rid)
+    {
         NodeType root;
-        disk_manager_->read_block(root_block_id_, root.data);
+        disk_manager_->read_block(root_block_id_, root.data); // read root block data
 
-        // Find appropriate leaf node
+        // find appropriate leaf node
         block_id_t leaf_id = find_leaf_node(root_block_id_, key);
         NodeType leaf;
         disk_manager_->read_block(leaf_id, leaf.data);
 
-        if (leaf.num_keys() < LEAF_N) {
+        // insertion - check if leaf has space
+        if (leaf.num_keys() < LEAF_N)
+        {
             insert_into_leaf_sorted(leaf, key, rid);
             disk_manager_->write_block(leaf_id, leaf.data);
-        } else {
+        }
+        else
+        {
             split_and_insert_leaf(leaf, key, rid);
         }
     }
 
     // Task 3: Range query for FG_PCT_home strictly above threshold
-    std::vector<RecordID> search_strictly_greater(key_t threshold, size_t& out_index_nodes_accessed) {
+    std::vector<RecordID> search_strictly_greater(key_t threshold, size_t &out_index_nodes_accessed)
+    {
         std::vector<RecordID> results;
         disk_manager_->reset_io_counters();
 
@@ -83,31 +100,37 @@ public:
         block_id_t curr_id = root_block_id_;
         NodeType node;
 
-        while (true) {
+        while (true)
+        {
             disk_manager_->read_block(curr_id, node.data);
-            if (node.is_leaf()) break;
+            if (node.is_leaf())
+                break;
 
             // Internal node binary / linear search
             uint16_t num_keys = node.num_keys();
-            const key_t* keys = node.internal_keys();
-            const block_id_t* children = node.internal_children();
+            const key_t *keys = node.internal_keys();
+            const block_id_t *children = node.internal_children();
 
             uint16_t idx = 0;
-            while (idx < num_keys && threshold >= keys[idx]) {
+            while (idx < num_keys && threshold >= keys[idx])
+            {
                 idx++;
             }
             curr_id = children[idx];
         }
 
         // 2. Scan through leaf nodes using sibling pointers
-        while (curr_id != INVALID_BLOCK_ID) {
+        while (curr_id != INVALID_BLOCK_ID)
+        {
             disk_manager_->read_block(curr_id, node.data);
             uint16_t num_keys = node.num_keys();
-            const key_t* keys = node.leaf_keys();
-            const RecordID* rids = node.leaf_rids();
+            const key_t *keys = node.leaf_keys();
+            const RecordID *rids = node.leaf_rids();
 
-            for (uint16_t i = 0; i < num_keys; ++i) {
-                if (keys[i] > threshold) {
+            for (uint16_t i = 0; i < num_keys; ++i)
+            {
+                if (keys[i] > threshold)
+                {
                     results.push_back(rids[i]);
                 }
             }
@@ -119,19 +142,23 @@ public:
     }
 
     // Task 3: Delete all keys strictly above threshold
-    size_t delete_strictly_greater(key_t threshold) {
+    size_t delete_strictly_greater(key_t threshold)
+    {
         // Collect all leaf nodes that have keys > threshold
         block_id_t curr_id = root_block_id_;
         NodeType node;
 
-        while (true) {
+        while (true)
+        {
             disk_manager_->read_block(curr_id, node.data);
-            if (node.is_leaf()) break;
+            if (node.is_leaf())
+                break;
 
-            const key_t* keys = node.internal_keys();
-            const block_id_t* children = node.internal_children();
+            const key_t *keys = node.internal_keys();
+            const block_id_t *children = node.internal_children();
             uint16_t idx = 0;
-            while (idx < node.num_keys() && threshold >= keys[idx]) {
+            while (idx < node.num_keys() && threshold >= keys[idx])
+            {
                 idx++;
             }
             curr_id = children[idx];
@@ -139,19 +166,24 @@ public:
 
         size_t deleted_count = 0;
         // Scan leaves and filter in-place
-        while (curr_id != INVALID_BLOCK_ID) {
+        while (curr_id != INVALID_BLOCK_ID)
+        {
             disk_manager_->read_block(curr_id, node.data);
             uint16_t old_keys = node.num_keys();
-            key_t* keys = node.leaf_keys();
-            RecordID* rids = node.leaf_rids();
+            key_t *keys = node.leaf_keys();
+            RecordID *rids = node.leaf_rids();
 
             uint16_t write_idx = 0;
-            for (uint16_t i = 0; i < old_keys; ++i) {
-                if (keys[i] <= threshold) {
+            for (uint16_t i = 0; i < old_keys; ++i)
+            {
+                if (keys[i] <= threshold)
+                {
                     keys[write_idx] = keys[i];
                     rids[write_idx] = rids[i];
                     write_idx++;
-                } else {
+                }
+                else
+                {
                     deleted_count++;
                 }
             }
@@ -167,37 +199,46 @@ public:
         return deleted_count;
     }
 
-    // Task 2 & Task 3 Required Statistics Reporting
-    void report_task_2_statistics() const {
+    // task 2 reporting
+    void report_task_2_statistics() const
+    {
         std::cout << "\n========================================\n";
         std::cout << "         TASK 2: B+ TREE INDEX          \n";
         std::cout << "========================================\n";
-        std::cout << "• Parameter n (Internal Nodes): " << INTERNAL_N << " keys (max " << INTERNAL_N + 1 << " pointers)\n";
-        std::cout << "• Parameter n (Leaf Nodes):     " << LEAF_N << " records/keys\n";
-        std::cout << "• Total Number of Nodes:        " << total_nodes_ << "\n";
-        std::cout << "• Number of Levels (Height):    " << tree_height_ << "\n";
-        std::cout << "• Content of Root Node (Keys):  ";
+        std::cout << "Parameter n (Internal Nodes): " << INTERNAL_N << " keys (max " << INTERNAL_N + 1 << " pointers)\n";
+        std::cout << "Parameter n (Leaf Nodes):     " << LEAF_N << " records/keys\n";
+        std::cout << "Total Number of Nodes:        " << total_nodes_ << "\n";
+        std::cout << "Number of Levels (Height):    " << tree_height_ << "\n";
+        std::cout << "Content of Root Node (Keys):  ";
         print_root_keys();
         std::cout << "\n========================================\n\n";
     }
 
-    void print_root_keys() const {
+    void print_root_keys() const
+    {
         NodeType root;
         disk_manager_->read_block(root_block_id_, root.data);
         uint16_t num_keys = root.num_keys();
 
         std::cout << "[";
-        if (root.is_leaf()) {
-            const key_t* keys = root.leaf_keys();
-            for (uint16_t i = 0; i < num_keys; ++i) {
+        if (root.is_leaf())
+        {
+            const key_t *keys = root.leaf_keys();
+            for (uint16_t i = 0; i < num_keys; ++i)
+            {
                 std::cout << std::fixed << std::setprecision(3) << keys[i];
-                if (i + 1 < num_keys) std::cout << ", ";
+                if (i + 1 < num_keys)
+                    std::cout << ", ";
             }
-        } else {
-            const key_t* keys = root.internal_keys();
-            for (uint16_t i = 0; i < num_keys; ++i) {
+        }
+        else
+        {
+            const key_t *keys = root.internal_keys();
+            for (uint16_t i = 0; i < num_keys; ++i)
+            {
                 std::cout << std::fixed << std::setprecision(3) << keys[i];
-                if (i + 1 < num_keys) std::cout << ", ";
+                if (i + 1 < num_keys)
+                    std::cout << ", ";
             }
         }
         std::cout << "] (" << num_keys << " keys)";
@@ -209,68 +250,73 @@ private:
     size_t tree_height_{1};
     size_t total_nodes_{1};
 
-    block_id_t find_leaf_node(block_id_t curr_id, key_t key) {
+    // finds the leaf node of the given key - recursive traversal
+    block_id_t find_leaf_node(block_id_t curr_id, key_t key)
+    {
         NodeType node;
         disk_manager_->read_block(curr_id, node.data);
 
-        if (node.is_leaf()) {
+        if (node.is_leaf())
+        {
             return curr_id;
         }
 
         uint16_t num_keys = node.num_keys();
-        const key_t* keys = node.internal_keys();
-        const block_id_t* children = node.internal_children();
+        const key_t *keys = node.internal_keys();
+        const block_id_t *children = node.internal_children();
 
         uint16_t i = 0;
-        while (i < num_keys && key >= keys[i]) {
+        while (i < num_keys && key >= keys[i]) // while keys are less than or equal to the target key, move to the next child
+        {
             i++;
         }
-        return find_leaf_node(children[i], key);
+        return find_leaf_node(children[i], key); // goes to next level
     }
 
-    void insert_into_leaf_sorted(NodeType& leaf, key_t key, const RecordID& rid) {
+    // insert key into leaf node in sorted order
+    void insert_into_leaf_sorted(NodeType &leaf, key_t key, const RecordID &rid)
+    {
         uint16_t n = leaf.num_keys();
-        key_t* keys = leaf.leaf_keys();
-        RecordID* rids = leaf.leaf_rids();
+        key_t *keys = leaf.leaf_keys();
+        RecordID *rids = leaf.leaf_rids();
+        // binary search the keys - find first position where inserted key < key
+        // if key is duplicate, will insert after the other keys
+        key_t *pos_ptr = std::upper_bound(keys, keys + n, key);
 
-        int i = n - 1;
-        while (i >= 0 && keys[i] > key) {
-            keys[i + 1] = keys[i];
-            rids[i + 1] = rids[i];
-            i--;
+        size_t insert_pos = static_cast<size_t>(pos_ptr - keys);
+
+        // shift everything 1 pos to the right
+        for (size_t i = n; i > insert_pos; --i)
+        {
+            keys[i] = keys[i - 1];
+            rids[i] = rids[i - 1];
         }
-        keys[i + 1] = key;
-        rids[i + 1] = rid;
+
+        // insert the key and pointer
+        keys[insert_pos] = key;
+        rids[insert_pos] = rid;
+
         leaf.set_num_keys(n + 1);
     }
 
-    void split_and_insert_leaf(NodeType& leaf, key_t key, const RecordID& rid) {
-        // Collect all LEAF_N + 1 elements into temporary buffers
-        std::vector<key_t> temp_keys(LEAF_N + 1);
-        std::vector<RecordID> temp_rids(LEAF_N + 1);
-
+    void split_and_insert_leaf(NodeType &leaf, key_t key, const RecordID &rid)
+    {
         uint16_t n = leaf.num_keys();
-        const key_t* l_keys = leaf.leaf_keys();
-        const RecordID* l_rids = leaf.leaf_rids();
 
-        uint16_t insert_pos = 0;
-        while (insert_pos < n && l_keys[insert_pos] <= key) {
-            insert_pos++;
-        }
+        key_t *l_keys = leaf.leaf_keys();
+        RecordID *l_rids = leaf.leaf_rids();
 
-        for (uint16_t i = 0, j = 0; i <= n; ++i) {
-            if (i == insert_pos) {
-                temp_keys[i] = key;
-                temp_rids[i] = rid;
-            } else {
-                temp_keys[i] = l_keys[j];
-                temp_rids[i] = l_rids[j];
-                j++;
-            }
-        }
+        size_t insert_pos = static_cast<size_t>(
+            std::upper_bound(l_keys, l_keys + n, key) - l_keys);
 
-        // Allocate right leaf node
+        size_t total = static_cast<size_t>(n) + 1;
+        size_t split = (total + 1) / 2;
+
+        size_t right_count = total - split;
+
+        // allocate right leaf, using current leaf as left leaf
         NodeType right_leaf;
+
         block_id_t right_id = disk_manager_->allocate_block();
         total_nodes_++;
 
@@ -278,56 +324,110 @@ private:
         right_leaf.set_block_id(right_id);
         right_leaf.set_parent_id(leaf.parent_id());
 
-        // Split point
-        size_t split = (LEAF_N + 1) / 2;
+        // if new key belongs to right leaf
+        if (insert_pos >= split)
+        {
+            leaf.set_num_keys(static_cast<uint16_t>(split)); // left leaf keeps first half of keys (logical deletion)
+            right_leaf.set_num_keys(
+                static_cast<uint16_t>(right_count));
 
-        // Left leaf keeps [0 .. split-1]
-        leaf.set_num_keys(static_cast<uint16_t>(split));
-        for (size_t i = 0; i < split; ++i) {
-            leaf.leaf_keys()[i] = temp_keys[i];
-            leaf.leaf_rids()[i] = temp_rids[i];
+            for (size_t i = 0; i < right_count; ++i)
+            {
+                // position in the combined array
+                size_t merged_pos = split + i;
+
+                if (merged_pos < insert_pos)
+                {
+                    // key comes directly from old leaf
+                    right_leaf.leaf_keys()[i] =
+                        l_keys[merged_pos];
+
+                    right_leaf.leaf_rids()[i] =
+                        l_rids[merged_pos];
+                }
+                else if (merged_pos == insert_pos)
+                {
+                    // insert new key here
+                    right_leaf.leaf_keys()[i] = key;
+                    right_leaf.leaf_rids()[i] = rid;
+                }
+                else
+                {
+                    // after insertion point, old keys are shifted by one
+                    right_leaf.leaf_keys()[i] =
+                        l_keys[merged_pos - 1];
+
+                    right_leaf.leaf_rids()[i] =
+                        l_rids[merged_pos - 1];
+                }
+            }
+        }
+        else // new key belongs to left leaf
+        {
+            right_leaf.set_num_keys(
+                static_cast<uint16_t>(right_count));
+
+            // shift keys into right leaf
+            for (size_t i = 0; i < right_count; ++i)
+            {
+                size_t old_pos = (split - 1) + i;
+
+                right_leaf.leaf_keys()[i] =
+                    l_keys[old_pos];
+
+                right_leaf.leaf_rids()[i] =
+                    l_rids[old_pos];
+            }
+
+            // shift keys in left leaf to make space for new key
+            for (size_t i = split - 1; i > insert_pos; --i)
+            {
+                l_keys[i] = l_keys[i - 1];
+                l_rids[i] = l_rids[i - 1];
+            }
+
+            // insert the new key
+            l_keys[insert_pos] = key;
+            l_rids[insert_pos] = rid;
+
+            // set the total number of keys (logical deletion)
+            leaf.set_num_keys(
+                static_cast<uint16_t>(split));
         }
 
-        // Right leaf gets [split .. LEAF_N]
-        size_t right_count = (LEAF_N + 1) - split;
-        right_leaf.set_num_keys(static_cast<uint16_t>(right_count));
-        for (size_t i = 0; i < right_count; ++i) {
-            right_leaf.leaf_keys()[i] = temp_keys[split + i];
-            right_leaf.leaf_rids()[i] = temp_rids[split + i];
-        }
-
-        // Update sibling chain
+        // update sibling chain (left's next leaf assigned to right)
         right_leaf.next_leaf() = leaf.next_leaf();
-        right_leaf.prev_leaf() = leaf.block_id();
+
         leaf.next_leaf() = right_id;
 
-        if (right_leaf.next_leaf() != INVALID_BLOCK_ID) {
-            NodeType next_node;
-            disk_manager_->read_block(right_leaf.next_leaf(), next_node.data);
-            next_node.prev_leaf() = right_id;
-            disk_manager_->write_block(right_leaf.next_leaf(), next_node.data);
-        }
+        // write both leaves
+        disk_manager_->write_block(
+            leaf.block_id(),
+            leaf.data);
 
-        // Write both leaves to disk
-        disk_manager_->write_block(leaf.block_id(), leaf.data);
-        disk_manager_->write_block(right_id, right_leaf.data);
+        disk_manager_->write_block(
+            right_id,
+            right_leaf.data);
 
-        // Copy up the first key of the right leaf to the parent
+        // insert the new leaf into parent
         key_t push_key = right_leaf.leaf_keys()[0];
         insert_into_parent(leaf.block_id(), push_key, right_id);
     }
 
-    void insert_into_parent(block_id_t left_id, key_t key, block_id_t right_id) {
+    // inserts a new key into the parent node after a split
+    void insert_into_parent(block_id_t left_id, key_t key, block_id_t right_id)
+    {
         NodeType left;
         disk_manager_->read_block(left_id, left.data);
 
-        if (left_id == root_block_id_) {
-            // Root was split, create a new root
+        if (left_id == root_block_id_) // if the left node is the root, create new root
+        {
             NodeType new_root;
             block_id_t new_root_id = disk_manager_->allocate_block();
             total_nodes_++;
 
             new_root.set_leaf(false);
+            new_root.set_root(true);
             new_root.set_block_id(new_root_id);
             new_root.set_parent_id(INVALID_BLOCK_ID);
             new_root.set_num_keys(1);
@@ -336,6 +436,7 @@ private:
             new_root.internal_children()[0] = left_id;
             new_root.internal_children()[1] = right_id;
 
+            left.set_root(false);
             left.set_parent_id(new_root_id);
             NodeType right;
             disk_manager_->read_block(right_id, right.data);
@@ -354,125 +455,181 @@ private:
         NodeType parent;
         disk_manager_->read_block(parent_id, parent.data);
 
-        if (parent.num_keys() < INTERNAL_N) {
+        if (parent.num_keys() < INTERNAL_N) // if the parent isn't full
+        {
             insert_into_internal_sorted(parent, key, right_id);
             disk_manager_->write_block(parent_id, parent.data);
-        } else {
+        }
+        else
+        {
             split_and_insert_internal(parent, key, right_id);
         }
     }
 
-    void insert_into_internal_sorted(NodeType& node, key_t key, block_id_t right_child) {
+    void insert_into_internal_sorted(NodeType &node, key_t key, block_id_t right_child)
+    {
         uint16_t n = node.num_keys();
-        key_t* keys = node.internal_keys();
-        block_id_t* children = node.internal_children();
+        key_t *keys = node.internal_keys();
+        block_id_t *children = node.internal_children();
 
-        int i = n - 1;
-        while (i >= 0 && keys[i] > key) {
-            keys[i + 1] = keys[i];
-            children[i + 2] = children[i + 1];
-            i--;
+        // use binary search to find the position to insert the new key
+        key_t *pos_ptr = std::upper_bound(keys, keys + n, key);
+        size_t insert_pos = static_cast<size_t>(pos_ptr - keys);
+
+        for (size_t i = n; i > insert_pos; --i) // only shift keys and children after the insert position
+        {
+            keys[i] = keys[i - 1];
+            children[i + 1] = children[i];
         }
-        keys[i + 1] = key;
-        children[i + 2] = right_child;
+
+        // insert new key + child
+        keys[insert_pos] = key;
+        children[insert_pos + 1] = right_child;
+
         node.set_num_keys(n + 1);
     }
 
-    void split_and_insert_internal(NodeType& parent, key_t key, block_id_t right_child) {
-        std::vector<key_t> temp_keys(INTERNAL_N + 1);
-        std::vector<block_id_t> temp_children(INTERNAL_N + 2);
-
+    void split_and_insert_internal(NodeType &parent, key_t key, block_id_t right_child)
+    {
         uint16_t n = parent.num_keys();
-        const key_t* p_keys = parent.internal_keys();
-        const block_id_t* p_children = parent.internal_children();
 
-        uint16_t insert_pos = 0;
-        while (insert_pos < n && p_keys[insert_pos] <= key) {
-            insert_pos++;
-        }
+        key_t *p_keys = parent.internal_keys();
+        block_id_t *p_children = parent.internal_children();
 
-        // Copy keys
-        for (uint16_t i = 0, j = 0; i <= n; ++i) {
-            if (i == insert_pos) {
-                temp_keys[i] = key;
-            } else {
-                temp_keys[i] = p_keys[j++];
+        // find insertion position (binary search)
+        size_t insert_pos = static_cast<size_t>(std::upper_bound(p_keys, p_keys + n, key) - p_keys);
+
+        size_t total_keys = static_cast<size_t>(n) + 1;
+
+        // median key is pushed up to the parent of these nodes
+        size_t median_idx = total_keys / 2;
+
+        // right internal node gets keys after the median, excluding median
+        size_t right_key_count = total_keys - median_idx - 1;
+
+        // helper to mock create a merged list of keys
+        auto merged_key = [&](size_t index) -> key_t
+        {
+            if (index < insert_pos)
+            {
+                return p_keys[index];
             }
-        }
 
-        // Copy children
-        for (uint16_t i = 0, j = 0; i <= n + 1; ++i) {
-            if (i == insert_pos + 1) {
-                temp_children[i] = right_child;
-            } else {
-                temp_children[i] = p_children[j++];
+            if (index == insert_pos)
+            {
+                return key;
             }
-        }
 
+            return p_keys[index - 1];
+        };
+
+        // helper to mock create a merged list of children
+        auto merged_child = [&](size_t index) -> block_id_t
+        {
+            if (index <= insert_pos)
+            {
+                return p_children[index];
+            }
+
+            if (index == insert_pos + 1)
+            {
+                return right_child;
+            }
+
+            return p_children[index - 1];
+        };
+
+        // save the pushed key
+        key_t push_key = merged_key(median_idx);
+
+        // allocate new right internal node
         NodeType right_internal;
+
         block_id_t right_id = disk_manager_->allocate_block();
         total_nodes_++;
 
         right_internal.set_leaf(false);
+        right_internal.set_root(false);
+
         right_internal.set_block_id(right_id);
         right_internal.set_parent_id(parent.parent_id());
 
-        // Median index to push up
-        size_t median_idx = (INTERNAL_N + 1) / 2;
-        key_t push_key = temp_keys[median_idx];
-
-        // Left internal keeps [0 .. median_idx - 1]
-        parent.set_num_keys(static_cast<uint16_t>(median_idx));
-        for (size_t i = 0; i < median_idx; ++i) {
-            parent.internal_keys()[i] = temp_keys[i];
-            parent.internal_children()[i] = temp_children[i];
-        }
-        parent.internal_children()[median_idx] = temp_children[median_idx];
-
-        // Right internal gets [median_idx + 1 .. INTERNAL_N]
-        size_t right_key_count = (INTERNAL_N + 1) - (median_idx + 1);
         right_internal.set_num_keys(static_cast<uint16_t>(right_key_count));
-        for (size_t i = 0; i < right_key_count; ++i) {
-            right_internal.internal_keys()[i] = temp_keys[median_idx + 1 + i];
-            right_internal.internal_children()[i] = temp_children[median_idx + 1 + i];
-        }
-        right_internal.internal_children()[right_key_count] = temp_children[INTERNAL_N + 1];
 
-        // Update parent IDs of all children moved to the right internal node
-        for (size_t i = 0; i <= right_key_count; ++i) {
+        // copy right node first
+        for (size_t i = 0; i < right_key_count; ++i)
+        {
+            size_t merged_pos = median_idx + 1 + i;
+
+            right_internal.internal_keys()[i] = merged_key(merged_pos);
+            right_internal.internal_children()[i] = merged_child(merged_pos);
+        }
+
+        right_internal.internal_children()[right_key_count] = merged_child(median_idx + 1 + right_key_count); // last child
+
+        // copy left node if the insert position is before the median
+        if (insert_pos < median_idx)
+        {
+            // shift keys and children right till insert pos
+            for (size_t i = median_idx - 1; i > insert_pos; --i)
+            {
+                p_keys[i] = p_keys[i - 1];
+                p_children[i + 1] = p_children[i];
+            }
+
+            p_keys[insert_pos] = key;
+            p_children[insert_pos + 1] = right_child;
+        }
+
+        // set the num of keys for the left node
+        parent.set_num_keys(static_cast<uint16_t>(median_idx));
+
+        // all children from the right internal node needs to have their parent updated
+        for (size_t i = 0; i <= right_key_count; ++i)
+        {
             block_id_t child_id = right_internal.internal_children()[i];
+
             NodeType child;
+
             disk_manager_->read_block(child_id, child.data);
+
             child.set_parent_id(right_id);
+
             disk_manager_->write_block(child_id, child.data);
         }
 
+        // write both left and right internal nodes
         disk_manager_->write_block(parent.block_id(), parent.data);
+
         disk_manager_->write_block(right_id, right_internal.data);
 
-        // Recursively insert median key into grandparent
+        // insert the pushed key into the parent of the split internal node
         insert_into_parent(parent.block_id(), push_key, right_id);
     }
-
-    void compute_tree_metrics() {
-        // Compute height by traversing down from root
+    // find height + total nodes from a tree
+    void compute_tree_metrics()
+    {
         tree_height_ = 0;
         block_id_t curr = root_block_id_;
         NodeType node;
-        while (curr != INVALID_BLOCK_ID) {
+        while (curr != INVALID_BLOCK_ID)
+        {
             tree_height_++;
             disk_manager_->read_block(curr, node.data);
-            if (node.is_leaf()) break;
+            if (node.is_leaf()) // once at leaf, break
+                break;
             curr = node.internal_children()[0];
         }
         total_nodes_ = disk_manager_->get_total_blocks();
     }
 
-    void rebalance_tree_after_range_deletion() {
+    void rebalance_tree_after_range_deletion()
+    {
         // If root becomes an internal node with 0 keys (e.g. collapsed), child becomes new root
         NodeType root;
         disk_manager_->read_block(root_block_id_, root.data);
-        if (!root.is_leaf() && root.num_keys() == 0) {
+        if (!root.is_leaf() && root.num_keys() == 0)
+        {
             root_block_id_ = root.internal_children()[0];
             NodeType new_root;
             disk_manager_->read_block(root_block_id_, new_root.data);
@@ -481,6 +638,34 @@ private:
             tree_height_--;
         }
         compute_tree_metrics();
+    }
+
+    // finds the root block
+    block_id_t find_root_block()
+    {
+        size_t total_blocks =
+            disk_manager_->get_total_blocks();
+
+        for (block_id_t block_id = 0;
+             block_id < total_blocks;
+             ++block_id)
+        {
+            NodeType node;
+
+            if (!disk_manager_->read_block(
+                    block_id,
+                    node.data))
+            {
+                continue;
+            }
+
+            if (node.is_root())
+            {
+                return block_id;
+            }
+        }
+
+        return INVALID_BLOCK_ID;
     }
 };
 
