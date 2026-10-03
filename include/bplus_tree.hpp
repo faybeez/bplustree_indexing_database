@@ -68,7 +68,7 @@ public:
     DiskManager *get_disk_manager() { return disk_manager_.get(); }
 
     // insert key + record pointer
-    void insert(key_t key, const RecordID &rid)
+    void insert_key(key_t key, const RecordID &rid)
     {
         NodeType root;
         disk_manager_->read_block(root_block_id_, root.data); // read root block data
@@ -90,7 +90,163 @@ public:
         }
     }
 
-    // Task 3: Range query for FG_PCT_home strictly above threshold
+    // delete key + record pointer
+    bool delete_key(key_t key, const RecordID &rid)
+    {
+        block_id_t leaf_id = find_leaf_node(root_block_id_, key);
+
+        NodeType leaf;
+        disk_manager_->read_block(leaf_id, leaf.data);
+
+        key_t *keys = leaf.leaf_keys();
+        RecordID *rids = leaf.leaf_rids();
+
+        uint16_t n = leaf.num_keys();
+        key_t old_first_key = keys[0];
+
+        // find key
+        uint16_t pos = 0;
+
+        while (pos < n && keys[pos] < key)
+            ++pos;
+
+        if (pos == n || keys[pos] != key) // key doesn't exist
+            return false;
+
+        // remove key and pointer by shifting everything after to the left
+        for (uint16_t i = pos; i + 1 < n; ++i)
+        {
+            keys[i] = keys[i + 1];
+            rids[i] = rids[i + 1];
+        }
+
+        leaf.set_num_keys(n - 1);
+        disk_manager_->write_block(leaf_id, leaf.data);
+
+        // root leaf is allowed to have fewer than minimum
+        if (leaf_id == root_block_id_)
+            return true;
+
+        // if has enough keys, no need to rebalance
+        if (leaf.num_keys() >= min_leaf_keys())
+        {
+            if (keys[0] != old_first_key) // if the deleted key was the first key, update parent separator
+            {
+                update_parent_separator(keys[0], leaf_id, leaf.parent_id());
+            }
+            return true;
+        }
+
+        rebalance_after_delete(leaf_id);
+
+        return true;
+    }
+
+    void rebalance_after_delete(block_id_t leaf_id)
+    {
+        NodeType leaf;
+        NodeType parent;
+        NodeType sibling_left;
+        NodeType sibling_right;
+        disk_manager_->read_block(leaf_id, leaf.data);
+        disk_manager_->read_block(leaf.parent_id(), parent.data);
+
+        find_siblings(leaf, parent, sibling_left, sibling_right);
+
+        // check if can borrow
+        if (sibling_left.num_keys() > min_leaf_keys())
+        {
+            // borrow from left sibling
+            borrow_from_left(leaf, sibling_left, parent);
+            disk_manager_->write_block(leaf.block_id(), leaf.data);
+            disk_manager_->write_block(sibling_left.block_id(), sibling_left.data);
+            disk_manager_->write_block(parent.block_id(), parent.data);
+        }
+        else if (sibling_right.num_keys() > min_leaf_keys())
+        {
+            // borrow from right sibling
+            borrow_from_right(leaf, sibling_right, parent);
+            disk_manager_->write_block(leaf.block_id(), leaf.data);
+            disk_manager_->write_block(sibling_right.block_id(), sibling_right.data);
+            disk_manager_->write_block(parent.block_id(), parent.data);
+        }
+        else
+        {
+            // merge with a sibling
+            if (sibling_left.num_keys() > 0)
+            {
+                merge_with_left(leaf, sibling_left, parent);
+                disk_manager_->write_block(sibling_left.block_id(), sibling_left.data);
+                disk_manager_->write_block(parent.block_id(), parent.data);
+                disk_manager_->deallocate_block(leaf.block_id());
+                total_nodes_--;
+            }
+            else if (sibling_right.num_keys() > 0)
+            {
+                merge_with_right(leaf, sibling_right, parent);
+                disk_manager_->write_block(leaf.block_id(), leaf.data);
+                disk_manager_->write_block(parent.block_id(), parent.data);
+                disk_manager_->deallocate_block(sibling_right.block_id());
+                total_nodes_--;
+            }
+        }
+    }
+
+    void find_siblings(NodeType &leaf, NodeType &parent, NodeType &sibling_left, NodeType &sibling_right)
+    {
+        block_id_t *children = parent.internal_children();
+        uint16_t num_children = parent.num_keys() + 1;
+        block_id_t leaf_id = leaf.block_id();
+
+        if (children[0] != leaf_id)
+        { // if leaf is not the first child, find the left sibling
+            for (uint16_t i = 1; i < num_children; ++i)
+            {
+                if (children[i] == leaf_id)
+                {
+                    sibling_left = disk_manager_->read_block(children[i - 1], sibling_left.data);
+                }
+            }
+        }
+
+        if (leaf.next_leaf != INVALID_BLOCK_ID)
+        { // has right sibling
+            disk_manager_->read_block(leaf.next_leaf, sibling_right.data);
+        }
+
+        return;
+    }
+
+    void update_parent_separator(key_t key, block_id_t leaf_id, block_id_t parent_id)
+    {
+        if (parent_id == INVALID_BLOCK_ID)
+            return; // reached root, no parent to update
+
+        // read parent
+        NodeType parent;
+        disk_manager_->read_block(parent_id, parent.data);
+
+        uint16_t num_children = parent.num_keys() + 1;
+        key_t *keys = parent.internal_keys();
+        block_id_t *children = parent.internal_children();
+
+        if (children[0] == leaf_id) // if the leaf is the first child, update the separator
+        {
+            return update_parent_separator(key, parent_id, parent.parent_id());
+        }
+
+        for (uint16_t i = 1; i < num_children; ++i)
+        {
+            if (children[i] == leaf_id)
+            {
+                keys[i - 1] = key; // update separator
+                disk_manager_->write_block(parent_id, parent.data);
+                return;
+            }
+        }
+    }
+
+    // task 3: Range query for key strictly above threshold
     std::vector<RecordID> search_strictly_greater(key_t threshold, size_t &out_index_nodes_accessed)
     {
         std::vector<RecordID> results;
@@ -141,7 +297,7 @@ public:
         return results;
     }
 
-    // Task 3: Delete all keys strictly above threshold
+    // task 3: Delete all keys strictly above threshold
     size_t delete_strictly_greater(key_t threshold)
     {
         // Collect all leaf nodes that have keys > threshold
@@ -606,6 +762,45 @@ private:
         // insert the pushed key into the parent of the split internal node
         insert_into_parent(parent.block_id(), push_key, right_id);
     }
+
+    // delete key-pointer from leaf node in sorted order
+    void delete_from_leaf_sorted(NodeType &leaf, key_t key, const RecordID &rid, size_t key_pos = static_cast<size_t>(-1))
+    {
+        uint16_t n = leaf.num_keys();
+        key_t *keys = leaf.leaf_keys();
+        RecordID *rids = leaf.leaf_rids();
+
+        if(key_pos == static_cast<size_t>(-1))
+        {
+            // find the position of the key to delete
+            // binary search the keys - find first position where deleted key >= key
+            key_t *pos_ptr = std::lower_bound(keys, keys + n, key);
+            key_pos = static_cast<size_t>(pos_ptr - keys);
+
+            for (size_t i = key_pos; i < n; ++i)
+            {
+                if (rids[i] == rid)
+                {
+                    key_pos = i;
+                    break;
+                }
+                if(keys[i] > key)
+                {
+                    return; // key not found
+            }
+        }
+    }
+    
+            // shift everything 1 pos to the left
+        for (size_t i = key_pos; i < (n - 1); i++)
+        {
+            keys[i] = keys[i + 1];
+            rids[i] = rids[i + 1];
+        }
+
+        leaf.set_num_keys(n - 1);
+}
+
     // find height + total nodes from a tree
     void compute_tree_metrics()
     {
@@ -666,6 +861,16 @@ private:
         }
 
         return INVALID_BLOCK_ID;
+    }
+
+    size_t min_leaf_keys() const
+    {
+        return (LEAF_N + 1) / 2;
+    }
+
+    size_t min_internal_keys() const
+    {
+        return INTERNAL_N / 2;
     }
 };
 

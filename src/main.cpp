@@ -36,7 +36,7 @@ void run_pipeline(const std::string& dataset_path, float threshold) {
     BPlusTree<BLOCK_SIZE> tree(index_disk_path);
 
     for (const auto& item : indexed_records) {
-        tree.insert(item.second, item.first);
+        tree.insert_key(item.second, item.first);
     }
     auto t2_end = std::chrono::high_resolution_clock::now();
     std::chrono::duration<double, std::milli> t2_build_ms = t2_end - t2_start;
@@ -131,7 +131,7 @@ void run_ablation_study(const std::string& dataset_path) {
         auto records = sm.load_data(dataset_path);
 
         BPlusTree<B> tree(i_path);
-        for (const auto& r : records) tree.insert(r.second, r.first);
+        for (const auto& r : records) tree.insert_key(r.second, r.first);
 
         LinearScanResult l_res = sm.linear_scan(0.5f);
 
@@ -177,7 +177,7 @@ void run_ablation_study(const std::string& dataset_path) {
 
         // Approach A
         BPlusTree<B> treeA(ia_path);
-        for (const auto& r : records) treeA.insert(r.second, r.first);
+        for (const auto& r : records) treeA.insert_key(r.second, r.first);
         size_t idxA = 0;
         auto tA0 = std::chrono::high_resolution_clock::now();
         auto ridsA = treeA.search_strictly_greater(0.5f, idxA);

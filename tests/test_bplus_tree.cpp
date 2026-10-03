@@ -30,7 +30,7 @@ int main() {
 
         BPlusTree<B_SIZE> tree(index_disk_path);
         for (const auto& item : indexed_records) {
-            tree.insert(item.second, item.first);
+            tree.insert_key(item.second, item.first);
         }
 
         auto t_end = std::chrono::high_resolution_clock::now();
