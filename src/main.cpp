@@ -159,9 +159,9 @@ void run_ablation_study(const std::string& dataset_path) {
     test_b_size(std::integral_constant<size_t, 2048>{});
     test_b_size(std::integral_constant<size_t, 4096>{});
 
-    std::cout << "\n### Approach A vs. Approach B Comparison (at Block Size = 400 B)\n";
+    std::cout << "\n### Approach A vs. Approach B Comparison (at Block Size = 1024 B)\n";
     {
-        constexpr size_t B = 400;
+        constexpr size_t B = 1024;
         std::string d_path = "storage/ablation_data_comp.bin";
         std::string ia_path = "storage/ablation_ia.bin";
         std::string ib_path = "storage/ablation_ib.bin";

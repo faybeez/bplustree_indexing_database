@@ -32,9 +32,9 @@ struct Block {
     // bitmap bytes - add 31 to simulate ceiling function
     static constexpr size_t BITMAP_BYTES = ((RAW_MAX + 31) / 32) * 4;
 
-    // True MAX_RECORDS accounting for bitmap size inside the header area
+    // True MAX_RECORDS accounting for bitmap size inside the header area (floor division)
     static constexpr size_t MAX_RECORDS = (BLOCK_SIZE >= HEADER_SIZE + BITMAP_BYTES)
-                                        ? ((BLOCK_SIZE - HEADER_SIZE - BITMAP_BYTES + RECORD_SIZE - 1) / RECORD_SIZE)
+                                        ? ((BLOCK_SIZE - HEADER_SIZE - BITMAP_BYTES) / RECORD_SIZE)
                                         : 0;
 
     static constexpr size_t ACTUAL_BITMAP_BYTES = ((MAX_RECORDS + 31) / 32) * 4;
