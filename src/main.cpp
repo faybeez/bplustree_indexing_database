@@ -89,7 +89,7 @@ void run_pipeline(const std::string& dataset_path, float threshold) {
         }
     }
 
-    size_t tree_deleted = tree.delete_strictly_greater(threshold);
+    tree.delete_strictly_greater(threshold);
 
     // Print Task 3 Statistics in the exact format required by the assignment
     std::cout << "\n---------------------------------------------------------------\n";
@@ -115,6 +115,8 @@ void run_pipeline(const std::string& dataset_path, float threshold) {
     std::cout << "• Content of root node (keys):               ";
     tree.print_root_keys();
     std::cout << "\n===============================================================\n\n";
+
+        tree.print_tree_structure();
 }
 
 int main(int argc, char* argv[]) {

@@ -2,6 +2,7 @@
 # Prerequisites & Dependency Files
 # ==========================================
 *.d
+*.freelist
 
 # ==========================================
 # Compiled Object & Intermediate Files
