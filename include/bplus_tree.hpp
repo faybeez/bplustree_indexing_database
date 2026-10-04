@@ -16,6 +16,7 @@ class BPlusTree
 {
 public:
     using NodeType = BPlusNode<BLOCK_SIZE>;
+    using OverflowNodeType = OverflowNode<BLOCK_SIZE>;
     static constexpr size_t INTERNAL_N = NodeType::INTERNAL_N;
     static constexpr size_t LEAF_N = NodeType::LEAF_N;
 
@@ -78,16 +79,9 @@ public:
         NodeType leaf;
         disk_manager_->read_block(leaf_id, leaf.data);
 
-        // insertion - check if leaf has space
-        if (leaf.num_keys() < LEAF_N)
-        {
+        // insertion
             insert_into_leaf_sorted(leaf, key, rid);
             disk_manager_->write_block(leaf_id, leaf.data);
-        }
-        else
-        {
-            split_and_insert_leaf(leaf, key, rid);
-        }
     }
 
     // delete key + record pointer
@@ -435,27 +429,65 @@ private:
         uint16_t n = leaf.num_keys();
         key_t *keys = leaf.leaf_keys();
         RecordID *rids = leaf.leaf_rids();
+        OverflowNodeType overflow_leaf;
         // binary search the keys - find first position where inserted key < key
         // if key is duplicate, will insert after the other keys
-        key_t *pos_ptr = std::upper_bound(keys, keys + n, key);
+        key_t *pos_ptr = std::lower_bound(keys, keys + n, key);
 
         size_t insert_pos = static_cast<size_t>(pos_ptr - keys);
 
-        // shift everything 1 pos to the right
-        for (size_t i = n; i > insert_pos; --i)
+        if (key == keys[insert_pos])  // if duplicate key, can insert into overflow leaf
         {
-            keys[i] = keys[i - 1];
-            rids[i] = rids[i - 1];
+            disk_manager_->read_block(rids[insert_pos].block_id, overflow_leaf.data);
+            if(!overflow_leaf.insert_rid(rid)) { // if fails to insert rid, means leaf is full, need to create a new overflow leaf
+                OverflowNodeType new_overflow_leaf;
+                new_overflow_leaf.set_block_id(disk_manager_->allocate_block());
+                new_overflow_leaf.insert_rid(rid);
+                new_overflow_leaf.parent_id() = leaf.block_id();
+                new_overflow_leaf.set_leaf(true);
+                disk_manager_->write_block(new_overflow_leaf.block_id(), new_overflow_leaf.data);
+
+                // update the next pointer of the current overflow leaf
+                overflow_leaf.set_next_leaf(new_overflow_leaf.block_id());
+                disk_manager_->write_block(overflow_leaf.block_id(), overflow_leaf.data);
+            }
         }
+        else
+        { // new key, check if leaf has space
+            // allocate an overflow leaf for the new key
+            overflow_leaf.set_block_id(disk_manager_->allocate_block());
+            overflow_leaf.insert_rid(rid);
+            overflow_leaf.parent_id() = leaf.block_id();
+            overflow_leaf.set_leaf(true);
+            disk_manager_->write_block(overflow_leaf.block_id(), overflow_leaf.data);
 
-        // insert the key and pointer
-        keys[insert_pos] = key;
-        rids[insert_pos] = rid;
+            // record id of the overflow leaf
+            RecordID overflow_rid;
+            overflow_rid.block_id = overflow_leaf.block_id();
 
-        leaf.set_num_keys(n + 1);
+            if (n < LEAF_N) // if leaf has space, insert in sorted order
+            {
+                // shift everything 1 pos to the right
+                for (size_t i = n; i > insert_pos; --i)
+                {
+                    keys[i] = keys[i - 1];
+                    rids[i] = rids[i - 1];
+                }
+
+                // insert the key and pointer
+                keys[insert_pos] = key;
+                rids[insert_pos] = overflow_rid;
+
+                leaf.set_num_keys(n + 1);
+            }
+            else
+            { // leaf is full, need to split and insert
+                split_and_insert_leaf(leaf, key, overflow_rid);
+            }
+        }
     }
 
-    void split_and_insert_leaf(NodeType &leaf, key_t key, const RecordID &rid)
+    void split_and_insert_leaf(NodeType &leaf, key_t key, const RecordID &overflow_rid)
     {
         uint16_t n = leaf.num_keys();
 
@@ -505,7 +537,7 @@ private:
                 {
                     // insert new key here
                     right_leaf.leaf_keys()[i] = key;
-                    right_leaf.leaf_rids()[i] = rid;
+                    right_leaf.leaf_rids()[i] = overflow_rid;
                 }
                 else
                 {
@@ -544,7 +576,7 @@ private:
 
             // insert the new key
             l_keys[insert_pos] = key;
-            l_rids[insert_pos] = rid;
+            l_rids[insert_pos] = overflow_rid;
 
             // set the total number of keys (logical deletion)
             leaf.set_num_keys(
@@ -770,7 +802,7 @@ private:
         key_t *keys = leaf.leaf_keys();
         RecordID *rids = leaf.leaf_rids();
 
-        if(key_pos == static_cast<size_t>(-1))
+        if (key_pos == static_cast<size_t>(-1))
         {
             // find the position of the key to delete
             // binary search the keys - find first position where deleted key >= key
@@ -784,14 +816,14 @@ private:
                     key_pos = i;
                     break;
                 }
-                if(keys[i] > key)
+                if (keys[i] > key)
                 {
                     return; // key not found
+                }
             }
         }
-    }
-    
-            // shift everything 1 pos to the left
+
+        // shift everything 1 pos to the left
         for (size_t i = key_pos; i < (n - 1); i++)
         {
             keys[i] = keys[i + 1];
@@ -799,7 +831,7 @@ private:
         }
 
         leaf.set_num_keys(n - 1);
-}
+    }
 
     // find height + total nodes from a tree
     void compute_tree_metrics()
