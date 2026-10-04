@@ -4,7 +4,7 @@ project(SC3020_Project1 CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-if (MSVC)
+if (MINGW)
     add_compile_options(/W4 /O2)
 else()
     add_compile_options(-Wall -Wextra -O3)
