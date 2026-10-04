@@ -26,6 +26,14 @@ public:
         : disk_manager_(std::make_unique<DiskManager>(index_filepath, BLOCK_SIZE)) // depends on disk manager
     {
 
+        std::string free_list_filepath = index_filepath + ".freelist";
+
+    if (!disk_manager_->configure_free_list(free_list_filepath))
+    {
+        throw std::runtime_error("Failed to load B+ tree free list");
+    }
+
+
         if (disk_manager_->get_total_blocks() == 0) // if no tree: initialization starts
         {
             root_block_id_ = disk_manager_->allocate_block();
@@ -48,8 +56,7 @@ public:
 
             if (root_block_id_ == INVALID_BLOCK_ID)
             {
-                throw std::runtime_error(
-                    "B+ tree root node not found");
+                throw std::runtime_error("B+ tree root node not found");
             }
             NodeType root_node;
             disk_manager_->read_block(root_block_id_, root_node.data);

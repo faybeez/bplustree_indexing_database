@@ -6,8 +6,8 @@
 
 namespace fs = std::filesystem;
 
-DiskManager::DiskManager(const std::string& filepath, const std::string free_list_filepath_, size_t block_size)
-    : filepath_(filepath), free_list_filepath_(free_list_filepath), block_size_(block_size) {
+DiskManager::DiskManager(const std::string& filepath, size_t block_size)
+    : filepath_(filepath), block_size_(block_size) {
     
     // Open in binary read/write mode. If file doesn't exist, create it.
     file_.open(filepath_, std::ios::binary | std::ios::in | std::ios::out);
@@ -188,8 +188,19 @@ bool DiskManager::restore_backup(const std::string& backup_filepath) {
     }
 }
 
+bool DiskManager::configure_free_list(const std::string& filepath)
+{
+    free_list_filepath_ = filepath;
+    free_list_enabled_ = true;
+
+    return load_free_list();
+}
+
 bool DiskManager::save_free_list()
 {
+    if (!free_list_enabled_)
+        return true;
+        
     std::ofstream free_file(free_list_filepath_,std::ios::out | std::ios::trunc);
 
     if (!free_file.is_open())
@@ -217,6 +228,9 @@ bool DiskManager::save_free_list()
 
 bool DiskManager::load_free_list()
 {
+    if (!free_list_enabled_)
+        return true;
+
     free_blocks_.clear();
 
     std::ifstream free_file(free_list_filepath_);

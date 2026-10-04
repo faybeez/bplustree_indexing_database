@@ -10,9 +10,7 @@
 
 class DiskManager {
 public:
-    explicit DiskManager(
-        const std::string& filepath,
-        size_t block_size);
+    explicit DiskManager(const std::string& filepath, size_t block_size);
 
     ~DiskManager();
 
@@ -73,6 +71,7 @@ public:
 
     bool create_backup(const std::string& backup_filepath);
     bool restore_backup(const std::string& backup_filepath);
+    bool configure_free_list(const std::string& filepath);
     bool save_free_list();
     bool load_free_list();
 
@@ -82,6 +81,7 @@ public:
 private:
     std::string filepath_;
     std::string free_list_filepath_;
+    bool free_list_enabled_{false};
 
     size_t block_size_;
     size_t total_blocks_{0};
