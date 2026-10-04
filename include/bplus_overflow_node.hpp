@@ -1,5 +1,5 @@
-#ifndef BPLUS_NODE_HPP
-#define BPLUS_NODE_HPP
+#ifndef BPLUS_OVERFLOW_NODE_HPP
+#define BPLUS_OVERFLOW_NODE_HPP
 
 #include "config.hpp"
 #include <cstdint>
@@ -52,7 +52,7 @@ struct OverflowNode
     block_id_t parent_id() const { return header().parent_id; }
     block_id_t next_leaf() const { return header().next_leaf; }
 
-    void set_num_keys(uint16_t n) { header().num_keys = n; }
+    void set_num_children(uint16_t n) { header().num_children = n; }
     void set_block_id(block_id_t bid) { header().block_id = bid; }
     void set_parent_id(block_id_t pid) { header().parent_id = pid; }
     void set_next_leaf(block_id_t next) { header().next_leaf = next; }
@@ -77,7 +77,7 @@ struct OverflowNode
         RecordID *rids_array = this->rids();
 
         rids_array[num_children] = rid;
-        this->set_num_keys(num_children + 1);
+        this->set_num_children(num_children + 1);
         return true;
     }
 
@@ -88,7 +88,7 @@ struct OverflowNode
         for (size_t i = 0; i < num_children; ++i) {
             if (rids_array[i] == rid) {
                 rids_array[i] = rids_array[num_children - 1]; // Replace with last rid, since not sorted
-                this->set_num_keys(num_children - 1);
+                this->set_num_children(num_children - 1);
                 return true;
             }
         }
@@ -96,4 +96,4 @@ struct OverflowNode
     }
 };
 
-#endif // BPLUS_NODE_HPP
+#endif // BPLUS_OVERFLOW_NODE_HPP

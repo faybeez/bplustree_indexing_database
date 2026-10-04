@@ -3,6 +3,7 @@
 
 #include "config.hpp"
 #include "bplus_node.hpp"
+#include "bplus_overflow_node.hpp"
 #include "disk_manager.hpp"
 #include <memory>
 #include <vector>
@@ -80,8 +81,8 @@ public:
         disk_manager_->read_block(leaf_id, leaf.data);
 
         // insertion
-            insert_into_leaf_sorted(leaf, key, rid);
-            disk_manager_->write_block(leaf_id, leaf.data);
+        insert_into_leaf_sorted(leaf, key, rid);
+        disk_manager_->write_block(leaf_id, leaf.data);
     }
 
     // delete key + record pointer
@@ -106,6 +107,8 @@ public:
 
         if (pos == n || keys[pos] != key) // key doesn't exist
             return false;
+
+        delete_overflow_blocks(rids[pos].block_id); // free the blocks in memory
 
         // remove key and pointer by shifting everything after to the left
         for (uint16_t i = pos; i + 1 < n; ++i)
@@ -136,61 +139,521 @@ public:
         return true;
     }
 
-    void rebalance_after_delete(block_id_t leaf_id)
+    void rebalance_after_delete(block_id_t node_id)
     {
-        NodeType leaf;
-        NodeType parent;
-        NodeType sibling_left;
-        NodeType sibling_right;
-        disk_manager_->read_block(leaf_id, leaf.data);
-        disk_manager_->read_block(leaf.parent_id(), parent.data);
+        NodeType node;
 
-        find_siblings(leaf, parent, sibling_left, sibling_right);
+        if (!disk_manager_->read_block(node_id, node.data))
+        {
+            throw std::runtime_error("Failed to read node");
+        }
 
-        // check if can borrow
-        if (sibling_left.num_keys() > min_leaf_keys())
+        // root case: if reach root
+        if (node_id == root_block_id_)
         {
-            // borrow from left sibling
-            borrow_from_left(leaf, sibling_left, parent);
-            disk_manager_->write_block(leaf.block_id(), leaf.data);
-            disk_manager_->write_block(sibling_left.block_id(), sibling_left.data);
-            disk_manager_->write_block(parent.block_id(), parent.data);
+            handle_root_after_delete();
+            return;
         }
-        else if (sibling_right.num_keys() > min_leaf_keys())
-        {
-            // borrow from right sibling
-            borrow_from_right(leaf, sibling_right, parent);
-            disk_manager_->write_block(leaf.block_id(), leaf.data);
-            disk_manager_->write_block(sibling_right.block_id(), sibling_right.data);
-            disk_manager_->write_block(parent.block_id(), parent.data);
-        }
+
+        // check if node has enough keys
+        size_t min_keys;
+
+        if (node.is_leaf())
+            min_keys = min_leaf_keys();
         else
+            min_keys = min_internal_keys();
+
+        // node has enough keys, no need to rebalance
+        if (node.num_keys() >= min_keys)
+            return;
+
+        // find parent + index of node in parent
+        block_id_t parent_id = node.parent_id();
+        NodeType parent;
+
+        if (!disk_manager_->read_block(parent_id, parent.data))
         {
-            // merge with a sibling
-            if (sibling_left.num_keys() > 0)
+            throw std::runtime_error("Failed to read parent");
+        }
+
+        int node_index = find_child_index(parent, node_id);
+
+        if (node_index < 0)
+        {
+            throw std::runtime_error("Node not found in parent");
+        }
+
+        // try borrowing from the left
+        if (node_index > 0)
+        {
+            block_id_t left_id = parent.internal_children()[node_index - 1];
+            NodeType left;
+
+            if (!disk_manager_->read_block(left_id, left.data))
             {
-                merge_with_left(leaf, sibling_left, parent);
-                disk_manager_->write_block(sibling_left.block_id(), sibling_left.data);
-                disk_manager_->write_block(parent.block_id(), parent.data);
-                disk_manager_->deallocate_block(leaf.block_id());
-                total_nodes_--;
+                throw std::runtime_error("Failed to read left sibling");
             }
-            else if (sibling_right.num_keys() > 0)
+
+            bool borrowed = false;
+
+            if (node.is_leaf())
             {
-                merge_with_right(leaf, sibling_right, parent);
-                disk_manager_->write_block(leaf.block_id(), leaf.data);
-                disk_manager_->write_block(parent.block_id(), parent.data);
-                disk_manager_->deallocate_block(sibling_right.block_id());
-                total_nodes_--;
+                borrowed = borrow_from_sibling_leaf(node, left, parent, node_index, true);
+            }
+            else
+            {
+                borrowed = borrow_from_sibling_internal(node, left, parent, node_index, true);
+            }
+
+            if (borrowed) // if successful
+            {
+                disk_manager_->write_block(node_id, node.data);
+                disk_manager_->write_block(left_id, left.data);
+                disk_manager_->write_block(parent_id, parent.data);
+                return;
             }
         }
+
+        // try borrowing from the right
+        if (node_index < parent.num_keys())
+        {
+            block_id_t right_id = parent.internal_children()[node_index + 1];
+            NodeType right;
+
+            if (!disk_manager_->read_block(right_id, right.data))
+            {
+                throw std::runtime_error("Failed to read right sibling");
+            }
+
+            bool borrowed = false;
+
+            if (node.is_leaf())
+            {
+                borrowed = borrow_from_sibling_leaf(node, right, parent, node_index, false);
+            }
+            else
+            {
+                borrowed = borrow_from_sibling_internal(node, right, parent, node_index, false);
+            }
+
+            if (borrowed)
+            {
+                disk_manager_->write_block(node_id, node.data);
+                disk_manager_->write_block(right_id, right.data);
+                disk_manager_->write_block(parent_id, parent.data);
+                return;
+            }
+        }
+
+        // if cannot borrow, must merge
+        if (node_index > 0) // has left sibling, merge with left
+        {
+            block_id_t left_id = parent.internal_children()[node_index - 1];
+            NodeType left;
+
+            if (!disk_manager_->read_block(left_id, left.data))
+            {
+                throw std::runtime_error("Failed to read left sibling");
+            }
+
+            uint16_t separator_index = static_cast<uint16_t>(node_index - 1);
+            bool merged = false;
+
+            if (node.is_leaf())
+            {
+                merged = merge_leaf_nodes(left, node, parent, separator_index);
+            }
+            else
+            {
+                merged = merge_internal_nodes(left, node, parent, separator_index);
+            }
+
+            if (!merged)
+            {
+                throw std::runtime_error("Failed to merge with left sibling");
+            }
+
+            if (!disk_manager_->write_block(left_id, left.data))
+            {
+                throw std::runtime_error("Failed to write merged node");
+            }
+
+            // parent lost a key, update
+            if (!disk_manager_->write_block(parent_id, parent.data))
+            {
+                throw std::runtime_error("Failed to write parent");
+            }
+
+            // node_id no longer exists in tree
+            if (!disk_manager_->free_block(node_id))
+            {
+                throw std::runtime_error("Failed to delete merged block");
+            }
+        }
+        else if (node_index < parent.num_keys()) // has right sibling, merge with right
+        {
+            block_id_t right_id = parent.internal_children()[1];
+            NodeType right;
+
+            if (!disk_manager_->read_block(right_id, right.data))
+            {
+                throw std::runtime_error("Failed to read right sibling");
+            }
+
+            uint16_t separator_index = static_cast<uint16_t>(node_index);
+            ;
+            bool merged = false;
+
+            if (node.is_leaf())
+            {
+                merged = merge_leaf_nodes(node, right, parent, separator_index);
+            }
+            else
+            {
+                merged = merge_internal_nodes(node, right, parent, separator_index);
+            }
+
+            if (!merged)
+            {
+                throw std::runtime_error("Failed to merge with right sibling");
+            }
+
+            if (!disk_manager_->write_block(node_id, node.data))
+            {
+                throw std::runtime_error("Failed to write merged node");
+            }
+
+            if (!disk_manager_->write_block(parent_id, parent.data))
+            {
+                throw std::runtime_error("Failed to write parent");
+            }
+
+            // right no longer exists
+            if (!disk_manager_->free_block(right_id))
+            {
+                throw std::runtime_error("Failed to delete right sibling");
+            }
+        }
+
+        // check to see if parent needs rebalancing
+        rebalance_after_delete(parent_id);
     }
 
-    void find_siblings(NodeType &leaf, NodeType &parent, NodeType &sibling_left, NodeType &sibling_right)
+    void handle_root_after_delete()
+    {
+        NodeType root;
+
+        if (!disk_manager_->read_block(root_block_id_, root.data))
+        {
+            throw std::runtime_error("Failed to read root");
+        }
+
+        // root leaf is allowed to be empty
+        if (root.is_leaf())
+            return;
+
+        // Internal root with keys is still valid
+        if (root.num_keys() > 0)
+            return;
+
+        // internal root with 0 keys has one child - promote that child to be the new root
+        block_id_t old_root_id = root_block_id_;
+        block_id_t new_root_id = root.internal_children()[0];
+
+        NodeType new_root;
+
+        if (!disk_manager_->read_block(new_root_id, new_root.data))
+        {
+            throw std::runtime_error("Failed to read new root");
+        }
+
+        new_root.set_root(true);
+        new_root.set_parent_id(INVALID_BLOCK_ID);
+
+        disk_manager_->free_block(old_root_id); // free the old root block
+        disk_manager_->write_block(new_root_id, new_root.data);
+
+        root_block_id_ = new_root_id;
+        if (tree_height_ > 1)
+            tree_height_--;
+    }
+
+    bool merge_leaf_nodes(NodeType &left, NodeType &right, NodeType &parent, uint16_t separator_index) // separator index is the index of the key separating the two children
+    {
+        if (!left.is_leaf() || !right.is_leaf())
+            return false;
+
+        uint16_t left_n = left.num_keys();
+        uint16_t right_n = right.num_keys();
+
+        // safety check
+        if (left_n + right_n > LEAF_N)
+            return false;
+
+        key_t *left_keys = left.leaf_keys();
+        RecordID *left_rids = left.leaf_rids();
+
+        key_t *right_keys = right.leaf_keys();
+        RecordID *right_rids = right.leaf_rids();
+
+        // copy all right entries to left
+        for (size_t i = 0; i < right_n; ++i)
+        {
+            left_keys[left_n + i] = right_keys[i];
+            left_rids[left_n + i] = right_rids[i];
+        }
+
+        left.set_num_keys(left_n + right_n);
+
+        // fix linked list pointer
+        left.next_leaf() = right.next_leaf();
+
+        // remove the separator key + child pointer from the parent
+        uint16_t parent_n = parent.num_keys();
+
+        key_t *parent_keys = parent.internal_keys();
+        block_id_t *parent_children = parent.internal_children();
+
+        for (size_t i = separator_index; i + 1 < parent_n; ++i)
+        {
+            parent_keys[i] = parent_keys[i + 1];
+        }
+
+        for (size_t i = separator_index + 1; i < parent_n; ++i)
+        {
+            parent_children[i] = parent_children[i + 1];
+        }
+
+        parent.set_num_keys(parent_n - 1);
+
+        return true;
+    }
+
+    bool merge_internal_nodes(NodeType &left, NodeType &right, NodeType &parent, uint16_t separator_index)
+    {
+        if (left.is_leaf() || right.is_leaf())
+            return false;
+
+        uint16_t left_n = left.num_keys();
+        uint16_t right_n = right.num_keys();
+
+        // after merge, total num of keys is left + separator from parent (1) + right
+        if (left_n + 1 + right_n > INTERNAL_N)
+            return false;
+
+        key_t *left_keys = left.internal_keys();
+        block_id_t *left_children = left.internal_children();
+
+        key_t *right_keys = right.internal_keys();
+        block_id_t *right_children = right.internal_children();
+
+        key_t *parent_keys = parent.internal_keys();
+        block_id_t *parent_children = parent.internal_children();
+
+        uint16_t parent_n = parent.num_keys();
+
+        // pull parent separator down into left node
+        left_keys[left_n] = parent_keys[separator_index];
+
+        // copy right keys into left
+        for (size_t i = 0; i < right_n; ++i)
+        {
+            left_keys[left_n + 1 + i] = right_keys[i];
+        }
+
+        // copy right children into left
+        for (size_t i = 0; i <= right_n; ++i)
+        {
+            block_id_t child_id = right_children[i];
+
+            left_children[left_n + 1 + i] = child_id;
+
+            // update child's parent pointer to point to left node
+            NodeType child;
+
+            if (!disk_manager_->read_block(child_id, child.data))
+            {
+                throw std::runtime_error("Failed to read child during internal merge");
+            }
+
+            child.set_parent_id(left.block_id());
+
+            if (!disk_manager_->write_block(child_id, child.data))
+            {
+                throw std::runtime_error("Failed to update child parent during internal merge");
+            }
+        }
+
+        left.set_num_keys(left_n + 1 + right_n);
+
+        // remove separator key and child pointer from parent
+        for (size_t i = separator_index; i + 1 < parent_n; ++i)
+        {
+            parent_keys[i] = parent_keys[i + 1];
+        }
+
+        for (size_t i = separator_index + 1; i < parent_n; ++i)
+        {
+            parent_children[i] = parent_children[i + 1];
+        }
+
+        parent.set_num_keys(parent_n - 1);
+
+        return true;
+    }
+
+    bool borrow_from_sibling_leaf(NodeType &node, NodeType &sibling, NodeType &parent, uint16_t node_index, bool borrow_from_left) // true if borrowing from the left, false if borrowing from right
+    {
+        if (!node.is_leaf() || !sibling.is_leaf())
+            return false;
+
+        if (sibling.num_keys() <= min_leaf_keys())
+            return false;
+
+        key_t *node_keys = node.leaf_keys();
+        RecordID *node_rids = node.leaf_rids();
+
+        key_t *sib_keys = sibling.leaf_keys();
+        RecordID *sib_rids = sibling.leaf_rids();
+
+        uint16_t node_n = node.num_keys();
+        uint16_t sib_n = sibling.num_keys();
+
+        key_t *parent_keys = parent.internal_keys();
+
+        if (borrow_from_left)
+        {
+            // make space at front of node - shift all entries to the right
+            for (size_t i = node_n; i > 0; --i)
+            {
+                node_keys[i] = node_keys[i - 1];
+                node_rids[i] = node_rids[i - 1];
+            }
+
+            // move last entry from left sibling
+            node_keys[0] = sib_keys[sib_n - 1];
+            node_rids[0] = sib_rids[sib_n - 1];
+
+            node.set_num_keys(node_n + 1);
+            sibling.set_num_keys(sib_n - 1);
+
+            // node is children[node_index] so separator is keys[node_index - 1]
+            parent_keys[node_index - 1] = node_keys[0];
+        }
+        else // borrow from right sibling
+        {
+            // append first entry from right sibling
+            node_keys[node_n] = sib_keys[0];
+            node_rids[node_n] = sib_rids[0];
+
+            node.set_num_keys(node_n + 1);
+
+            // Shift all entries in right sibling to the left
+            for (size_t i = 0; i + 1 < sib_n; ++i)
+            {
+                sib_keys[i] = sib_keys[i + 1];
+                sib_rids[i] = sib_rids[i + 1];
+            }
+
+            sibling.set_num_keys(sib_n - 1);
+
+            // right sibling is children[node_index + 1] so separator is keys[node_index]
+            parent_keys[node_index] = sib_keys[0];
+        }
+
+        return true;
+    }
+
+    bool borrow_from_sibling_internal(NodeType &node, NodeType &sibling, NodeType &parent, uint16_t node_index, bool borrow_from_left)
+    {
+        if (node.is_leaf() || sibling.is_leaf())
+            return false;
+
+        if (sibling.num_keys() <= min_internal_keys())
+            return false;
+
+        key_t *node_keys = node.internal_keys();
+        block_id_t *node_children = node.internal_children();
+
+        key_t *sib_keys = sibling.internal_keys();
+
+        block_id_t *sib_children = sibling.internal_children();
+
+        key_t *parent_keys = parent.internal_keys();
+
+        uint16_t node_n = node.num_keys();
+        uint16_t sib_n = sibling.num_keys();
+
+        if (borrow_from_left)
+        {
+            // make room at the front of node keys
+            for (size_t i = node_n; i > 0; --i)
+            {
+                node_keys[i] = node_keys[i - 1];
+                node_children[i + 1] = node_children[i];
+            }
+
+            node_children[1] = node_children[0]; // shift first child pointer
+
+            // Parent separator moves down into node
+            node_keys[0] = parent_keys[node_index - 1];
+
+            // left sibling's last child moves into node
+            node_children[0] = sib_children[sib_n];
+
+            // Left sibling's last key moves up to parent
+            parent_keys[node_index - 1] = sib_keys[sib_n - 1];
+
+            sibling.set_num_keys(sib_n - 1);
+            node.set_num_keys(node_n + 1);
+
+            // update moved child's parent
+            NodeType moved_child;
+            disk_manager_->read_block(node_children[0], moved_child.data);
+
+            moved_child.set_parent_id(node.block_id());
+            disk_manager_->write_block(moved_child.block_id(), moved_child.data);
+        }
+        else // borrow from right sibling
+        {
+            // parent separator moves down to end of node
+            node_keys[node_n] = parent_keys[node_index];
+
+            // Right sibling's first child moves into node
+            node_children[node_n + 1] = sib_children[0];
+
+            // Right sibling's first key moves up to parent
+            parent_keys[node_index] = sib_keys[0];
+
+            // Shift sibling keys left
+            for (size_t i = 0; i < sib_n - 1; i++)
+            {
+                sib_keys[i] = sib_keys[i + 1];
+                sib_children[i] = sib_children[i + 1];
+            }
+            sib_children[sib_n - 1] = sib_children[sib_n]; // last child pointer
+
+            sibling.set_num_keys(sib_n - 1);
+            node.set_num_keys(node_n + 1);
+
+            // Update moved child's parent
+            NodeType moved_child;
+            disk_manager_->read_block(node_children[node_n + 1], moved_child.data);
+
+            moved_child.set_parent_id(node.block_id());
+
+            disk_manager_->write_block(moved_child.block_id(), moved_child.data);
+        }
+
+        return true;
+    }
+
+    void find_siblings(NodeType &leaf, NodeType &parent, NodeType &sibling_left, uint16_t &node_index, NodeType &sibling_right)
     {
         block_id_t *children = parent.internal_children();
         uint16_t num_children = parent.num_keys() + 1;
         block_id_t leaf_id = leaf.block_id();
+        node_index = 0;
 
         if (children[0] != leaf_id)
         { // if leaf is not the first child, find the left sibling
@@ -198,6 +661,7 @@ public:
             {
                 if (children[i] == leaf_id)
                 {
+                    node_index = i;
                     sibling_left = disk_manager_->read_block(children[i - 1], sibling_left.data);
                 }
             }
@@ -436,15 +900,15 @@ private:
 
         size_t insert_pos = static_cast<size_t>(pos_ptr - keys);
 
-        if (key == keys[insert_pos])  // if duplicate key, can insert into overflow leaf
+        if (key == keys[insert_pos]) // if duplicate key, can insert into overflow leaf
         {
             disk_manager_->read_block(rids[insert_pos].block_id, overflow_leaf.data);
-            if(!overflow_leaf.insert_rid(rid)) { // if fails to insert rid, means leaf is full, need to create a new overflow leaf
+            if (!overflow_leaf.insert_rid(rid))
+            { // if fails to insert rid, means leaf is full, need to create a new overflow leaf
                 OverflowNodeType new_overflow_leaf;
                 new_overflow_leaf.set_block_id(disk_manager_->allocate_block());
                 new_overflow_leaf.insert_rid(rid);
-                new_overflow_leaf.parent_id() = leaf.block_id();
-                new_overflow_leaf.set_leaf(true);
+                new_overflow_leaf.set_parent_id(leaf.block_id());
                 disk_manager_->write_block(new_overflow_leaf.block_id(), new_overflow_leaf.data);
 
                 // update the next pointer of the current overflow leaf
@@ -457,8 +921,7 @@ private:
             // allocate an overflow leaf for the new key
             overflow_leaf.set_block_id(disk_manager_->allocate_block());
             overflow_leaf.insert_rid(rid);
-            overflow_leaf.parent_id() = leaf.block_id();
-            overflow_leaf.set_leaf(true);
+            overflow_leaf.set_parent_id(leaf.block_id());
             disk_manager_->write_block(overflow_leaf.block_id(), overflow_leaf.data);
 
             // record id of the overflow leaf
@@ -487,6 +950,7 @@ private:
         }
     }
 
+    // split the leaf node and insert the new key and record pointer
     void split_and_insert_leaf(NodeType &leaf, key_t key, const RecordID &overflow_rid)
     {
         uint16_t n = leaf.num_keys();
@@ -494,8 +958,7 @@ private:
         key_t *l_keys = leaf.leaf_keys();
         RecordID *l_rids = leaf.leaf_rids();
 
-        size_t insert_pos = static_cast<size_t>(
-            std::upper_bound(l_keys, l_keys + n, key) - l_keys);
+        size_t insert_pos = static_cast<size_t>(std::upper_bound(l_keys, l_keys + n, key) - l_keys);
 
         size_t total = static_cast<size_t>(n) + 1;
         size_t split = (total + 1) / 2;
@@ -516,8 +979,7 @@ private:
         if (insert_pos >= split)
         {
             leaf.set_num_keys(static_cast<uint16_t>(split)); // left leaf keeps first half of keys (logical deletion)
-            right_leaf.set_num_keys(
-                static_cast<uint16_t>(right_count));
+            right_leaf.set_num_keys(static_cast<uint16_t>(right_count));
 
             for (size_t i = 0; i < right_count; ++i)
             {
@@ -527,11 +989,9 @@ private:
                 if (merged_pos < insert_pos)
                 {
                     // key comes directly from old leaf
-                    right_leaf.leaf_keys()[i] =
-                        l_keys[merged_pos];
+                    right_leaf.leaf_keys()[i] = l_keys[merged_pos];
 
-                    right_leaf.leaf_rids()[i] =
-                        l_rids[merged_pos];
+                    right_leaf.leaf_rids()[i] = l_rids[merged_pos];
                 }
                 else if (merged_pos == insert_pos)
                 {
@@ -542,29 +1002,22 @@ private:
                 else
                 {
                     // after insertion point, old keys are shifted by one
-                    right_leaf.leaf_keys()[i] =
-                        l_keys[merged_pos - 1];
-
-                    right_leaf.leaf_rids()[i] =
-                        l_rids[merged_pos - 1];
+                    right_leaf.leaf_keys()[i] = l_keys[merged_pos - 1];
+                    right_leaf.leaf_rids()[i] = l_rids[merged_pos - 1];
                 }
             }
         }
         else // new key belongs to left leaf
         {
-            right_leaf.set_num_keys(
-                static_cast<uint16_t>(right_count));
+            right_leaf.set_num_keys(static_cast<uint16_t>(right_count));
 
             // shift keys into right leaf
             for (size_t i = 0; i < right_count; ++i)
             {
                 size_t old_pos = (split - 1) + i;
 
-                right_leaf.leaf_keys()[i] =
-                    l_keys[old_pos];
-
-                right_leaf.leaf_rids()[i] =
-                    l_rids[old_pos];
+                right_leaf.leaf_keys()[i] = l_keys[old_pos];
+                right_leaf.leaf_rids()[i] = l_rids[old_pos];
             }
 
             // shift keys in left leaf to make space for new key
@@ -589,13 +1042,9 @@ private:
         leaf.next_leaf() = right_id;
 
         // write both leaves
-        disk_manager_->write_block(
-            leaf.block_id(),
-            leaf.data);
+        disk_manager_->write_block(leaf.block_id(), leaf.data);
 
-        disk_manager_->write_block(
-            right_id,
-            right_leaf.data);
+        disk_manager_->write_block(right_id, right_leaf.data);
 
         // insert the new leaf into parent
         key_t push_key = right_leaf.leaf_keys()[0];
@@ -686,7 +1135,6 @@ private:
 
         // find insertion position (binary search)
         size_t insert_pos = static_cast<size_t>(std::upper_bound(p_keys, p_keys + n, key) - p_keys);
-
         size_t total_keys = static_cast<size_t>(n) + 1;
 
         // median key is pushed up to the parent of these nodes
@@ -833,6 +1281,19 @@ private:
         leaf.set_num_keys(n - 1);
     }
 
+    void delete_overflow_blocks(block_id_t overflow_block_id)
+    {
+        while (overflow_block_id != INVALID_BLOCK_ID)
+        {
+            OverflowNodeType overflow_node;
+            disk_manager_->read_block(overflow_block_id, overflow_node.data);
+            block_id_t next_overflow = overflow_node.next_leaf();
+            disk_manager_->free_block(overflow_block_id);
+            total_nodes_--;
+            overflow_block_id = next_overflow;
+        }
+    }
+
     // find height + total nodes from a tree
     void compute_tree_metrics()
     {
@@ -847,7 +1308,7 @@ private:
                 break;
             curr = node.internal_children()[0];
         }
-        total_nodes_ = disk_manager_->get_total_blocks();
+        total_nodes_ = disk_manager_->get_active_blocks();
     }
 
     void rebalance_tree_after_range_deletion()
