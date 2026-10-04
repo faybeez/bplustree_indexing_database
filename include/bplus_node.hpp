@@ -62,8 +62,8 @@ struct BPlusNode
     block_id_t block_id() const { return header().block_id; }
     block_id_t parent_id() const { return header().parent_id; }
 
-    void set_leaf(bool leaf) { header().is_leaf = leaf ? 1 : 0; }
-    void set_root(bool root) { header().is_root = root ? 1 : 0; }
+    void set_leaf(bool leaf) { header().is_leaf = leaf; }
+    void set_root(bool root) { header().is_root = root; }
     void set_num_keys(uint16_t n) { header().num_keys = n; }
     void set_block_id(block_id_t bid) { header().block_id = bid; }
     void set_parent_id(block_id_t pid) { header().parent_id = pid; }
@@ -116,6 +116,40 @@ struct BPlusNode
     const RecordID *leaf_rids() const
     {
         return reinterpret_cast<const RecordID *>(data + HEADER_SIZE + sizeof(block_id_t) + (LEAF_N * sizeof(key_t)));
+    }
+
+    void print_node_info() const
+    {
+        std::cout << "Node Info:\n";
+        std::cout << "  Block ID: " << block_id() << "\n";
+        std::cout << "  Parent ID: " << parent_id() << "\n";
+        std::cout << "  Is Leaf: " << (is_leaf() ? "Yes" : "No") << "\n";
+        std::cout << "  Is Root: " << (is_root() ? "Yes" : "No") << "\n";
+        std::cout << "  Number of Keys: " << num_keys() << "\n";
+
+        if (is_leaf())
+        {
+            std::cout << "  Next Leaf Block ID: " << next_leaf() << "\n";
+            std::cout << "  Keys and Record IDs:\n";
+            for (size_t i = 0; i < num_keys(); ++i)
+            {
+                std::cout << "    Key: " << leaf_keys()[i] << ", RID: (" 
+                          << leaf_rids()[i].block_id << ", "
+                          << leaf_rids()[i].slot_id << ")\n";
+            }
+        }
+        else
+        {
+            std::cout << "  Internal Keys and Child Block IDs:\n";
+            for (size_t i = 0; i < num_keys(); ++i)
+            {
+                std::cout << "    Key: " << internal_keys()[i] 
+                          << ", Child Block ID: " << internal_children()[i] << "\n";
+            }
+            // Print the last child pointer
+            std::cout << "    Last Child Block ID: " 
+                      << internal_children()[num_keys()] << "\n";
+        }
     }
 };
 

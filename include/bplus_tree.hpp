@@ -89,7 +89,6 @@ public:
 
         // insertion
         insert_into_leaf_sorted(leaf, key, rid);
-        disk_manager_->write_block(leaf_id, leaf.data);
     }
 
     // delete key + record pointer
@@ -146,6 +145,7 @@ public:
         return true;
     }
 
+    // rebalance tree after deletion
     void rebalance_after_delete(block_id_t node_id)
     {
         NodeType node;
@@ -346,6 +346,7 @@ public:
         rebalance_after_delete(parent_id);
     }
 
+    // helper function of deletion - handles what to do with root node
     void handle_root_after_delete()
     {
         NodeType root;
@@ -385,6 +386,7 @@ public:
             tree_height_--;
     }
 
+    // merges two leaf nodes and updates the parent node
     bool merge_leaf_nodes(NodeType &left, NodeType &right, NodeType &parent, uint16_t separator_index) // separator index is the index of the key separating the two children
     {
         if (!left.is_leaf() || !right.is_leaf())
@@ -436,6 +438,7 @@ public:
         return true;
     }
 
+    // merges two internal nodes and updates the parent node
     bool merge_internal_nodes(NodeType &left, NodeType &right, NodeType &parent, uint16_t separator_index)
     {
         if (left.is_leaf() || right.is_leaf())
@@ -509,6 +512,7 @@ public:
         return true;
     }
 
+    // borrows a key from a sibling leaf node
     bool borrow_from_sibling_leaf(NodeType &node, NodeType &sibling, NodeType &parent, uint16_t node_index, bool borrow_from_left) // true if borrowing from the left, false if borrowing from right
     {
         if (!node.is_leaf() || !sibling.is_leaf())
@@ -571,6 +575,7 @@ public:
         return true;
     }
 
+    // borrows a key from a sibling internal node
     bool borrow_from_sibling_internal(NodeType &node, NodeType &sibling, NodeType &parent, uint16_t node_index, bool borrow_from_left)
     {
         if (node.is_leaf() || sibling.is_leaf())
@@ -655,33 +660,7 @@ public:
         return true;
     }
 
-    void find_siblings(NodeType &leaf, NodeType &parent, NodeType &sibling_left, uint16_t &node_index, NodeType &sibling_right)
-    {
-        block_id_t *children = parent.internal_children();
-        uint16_t num_children = parent.num_keys() + 1;
-        block_id_t leaf_id = leaf.block_id();
-        node_index = 0;
-
-        if (children[0] != leaf_id)
-        { // if leaf is not the first child, find the left sibling
-            for (uint16_t i = 1; i < num_children; ++i)
-            {
-                if (children[i] == leaf_id)
-                {
-                    node_index = i;
-                    sibling_left = disk_manager_->read_block(children[i - 1], sibling_left.data);
-                }
-            }
-        }
-
-        if (leaf.next_leaf != INVALID_BLOCK_ID)
-        { // has right sibling
-            disk_manager_->read_block(leaf.next_leaf, sibling_right.data);
-        }
-
-        return;
-    }
-
+    // updates the separator key in the parent node
     void update_parent_separator(key_t key, block_id_t leaf_id, block_id_t parent_id)
     {
         if (parent_id == INVALID_BLOCK_ID)
@@ -695,7 +674,8 @@ public:
         key_t *keys = parent.internal_keys();
         block_id_t *children = parent.internal_children();
 
-        if (children[0] == leaf_id) // if the leaf is the first child, update the separator
+        // If the leaf is the first child, update the separator
+        if (children[0] == leaf_id)
         {
             return update_parent_separator(key, parent_id, parent.parent_id());
         }
@@ -716,31 +696,12 @@ public:
     {
         std::vector<RecordID> results;
         disk_manager_->reset_io_counters();
-
-        // 1. Traverse to the first leaf node that could contain a key > threshold
-        block_id_t curr_id = root_block_id_;
         NodeType node;
 
-        while (true)
-        {
-            disk_manager_->read_block(curr_id, node.data);
-            if (node.is_leaf())
-                break;
+        // find the first leaf node that may contain keys > threshold
+        block_id_t curr_id = find_leaf_node(root_block_id_, threshold); // traverse to the leaf node
 
-            // Internal node binary / linear search
-            uint16_t num_keys = node.num_keys();
-            const key_t *keys = node.internal_keys();
-            const block_id_t *children = node.internal_children();
-
-            uint16_t idx = 0;
-            while (idx < num_keys && threshold >= keys[idx])
-            {
-                idx++;
-            }
-            curr_id = children[idx];
-        }
-
-        // 2. Scan through leaf nodes using sibling pointers
+        // scan through the leaf nodes and collect keys > threshold
         while (curr_id != INVALID_BLOCK_ID)
         {
             disk_manager_->read_block(curr_id, node.data);
@@ -752,7 +713,18 @@ public:
             {
                 if (keys[i] > threshold)
                 {
-                    results.push_back(rids[i]);
+                    block_id_t overflow_block_id = rids[i].block_id; 
+                    while (overflow_block_id != INVALID_BLOCK_ID) // recursively read overflow blocks if they exist
+                    {
+                        OverflowNodeType overflow_node;
+                        disk_manager_->read_block(overflow_block_id, overflow_node.data);
+                        const RecordID *overflow_rids = overflow_node.rids();
+                        for (uint16_t j = 0; j < overflow_node.num_children(); ++j)
+                        {
+                            results.push_back(overflow_rids[j]);
+                        }
+                        overflow_block_id = overflow_node.next_leaf();
+                    }
                 }
             }
             curr_id = node.next_leaf();
@@ -865,6 +837,176 @@ public:
         std::cout << "] (" << num_keys << " keys)";
     }
 
+    void print_tree_structure() const
+    {
+        std::cout << "\nB+ Tree Structure:\n";
+        print_tree_recursive(root_block_id_, 0);
+        std::cout << "\n";
+    }
+
+void print_tree_recursive(
+    block_id_t node_id,
+    size_t depth = 0) const
+{
+    NodeType node;
+
+    if (!disk_manager_->read_block(
+            node_id,
+            node.data))
+    {
+        std::cout
+            << std::string(depth * 4, ' ')
+            << "[Failed to read block "
+            << node_id
+            << "]\n";
+
+        return;
+    }
+
+    std::string indent(
+        depth * 4,
+        ' ');
+
+    std::cout
+        << indent
+        << "Block "
+        << node_id;
+
+    if (node.is_root())
+        std::cout << " [ROOT]";
+
+    if (node.is_leaf())
+        std::cout << " [LEAF]";
+    else
+        std::cout << " [INTERNAL]";
+
+    std::cout
+        << " parent="
+        << node.parent_id()
+        << " keys=";
+
+    // ========================================
+    // LEAF NODE
+    // ========================================
+
+    if (node.is_leaf())
+    {
+        const key_t *keys =
+            node.leaf_keys();
+            const RecordID *children =
+            node.leaf_rids();
+
+        std::cout << "[";
+
+        for (uint16_t i = 0;
+             i < node.num_keys();
+             ++i)
+        {
+            std::cout << keys[i];
+
+            if (i + 1 < node.num_keys())
+                std::cout << ", ";
+        }
+
+        std::cout << "]";
+
+        std::cout
+            << " next_leaf="
+            << node.next_leaf();
+
+        // ----------------------------------------
+        // Traverse overflow blocks
+        // ----------------------------------------
+
+    for (size_t i = 0; i < node.num_keys(); ++i)
+    {
+        size_t overflow_block_count = 0;
+        size_t overflow_entry_count = 0;
+
+        block_id_t overflow_id =
+            children[i].block_id;
+
+        while (overflow_id != INVALID_BLOCK_ID)
+        {
+            OverflowNodeType overflow;
+
+            if (!disk_manager_->read_block(
+                    overflow_id,
+                    overflow.data))
+            {
+                std::cout
+                    << " [failed to read overflow block "
+                    << overflow_id
+                    << "]";
+
+                break;
+            }
+
+            ++overflow_block_count;
+
+            overflow_entry_count +=
+                overflow.num_children();
+
+            overflow_id =
+                overflow.next_leaf();
+        }
+
+        std::cout
+            << " overflow_blocks="
+            << overflow_block_count
+            << " overflow_entries="
+            << overflow_entry_count;
+
+        std::cout << "\n";
+
+        return;}
+    }
+
+    // ========================================
+    // INTERNAL NODE
+    // ========================================
+
+    const key_t *keys =
+        node.internal_keys();
+
+    std::cout << "[";
+
+    for (uint16_t i = 0;
+         i < node.num_keys();
+         ++i)
+    {
+        std::cout << keys[i];
+
+        if (i + 1 < node.num_keys())
+            std::cout << ", ";
+    }
+
+    std::cout << "]\n";
+
+    const block_id_t *children =
+        node.internal_children();
+
+    uint16_t num_children =
+        node.num_keys() + 1;
+
+    for (uint16_t i = 0;
+         i < num_children;
+         ++i)
+    {
+        std::cout
+            << indent
+            << "  child["
+            << i
+            << "] -> "
+            << children[i]
+            << "\n";
+
+        print_tree_recursive(
+            children[i],
+            depth + 1);
+    }
+}
+
 private:
     std::unique_ptr<DiskManager> disk_manager_;
     block_id_t root_block_id_{0};
@@ -902,7 +1044,6 @@ private:
         RecordID *rids = leaf.leaf_rids();
         OverflowNodeType overflow_leaf;
         // binary search the keys - find first position where inserted key < key
-        // if key is duplicate, will insert after the other keys
         key_t *pos_ptr = std::lower_bound(keys, keys + n, key);
 
         size_t insert_pos = static_cast<size_t>(pos_ptr - keys);
@@ -910,9 +1051,16 @@ private:
         if (key == keys[insert_pos]) // if duplicate key, can insert into overflow leaf
         {
             disk_manager_->read_block(rids[insert_pos].block_id, overflow_leaf.data);
+
+            while (overflow_leaf.next_leaf() != INVALID_BLOCK_ID) // traverse to the last overflow leaf
+            {
+                disk_manager_->read_block(overflow_leaf.next_leaf(), overflow_leaf.data);
+            }
+            
             if (!overflow_leaf.insert_rid(rid))
             { // if fails to insert rid, means leaf is full, need to create a new overflow leaf
                 OverflowNodeType new_overflow_leaf;
+                new_overflow_leaf.set_next_leaf(INVALID_BLOCK_ID);
                 new_overflow_leaf.set_block_id(disk_manager_->allocate_block());
                 new_overflow_leaf.insert_rid(rid);
                 new_overflow_leaf.set_parent_id(leaf.block_id());
@@ -922,11 +1070,16 @@ private:
                 overflow_leaf.set_next_leaf(new_overflow_leaf.block_id());
                 disk_manager_->write_block(overflow_leaf.block_id(), overflow_leaf.data);
             }
+            else {
+                disk_manager_->write_block(overflow_leaf.block_id(), overflow_leaf.data);
+            }
         }
         else
         { // new key, check if leaf has space
             // allocate an overflow leaf for the new key
+            
             overflow_leaf.set_block_id(disk_manager_->allocate_block());
+            overflow_leaf.set_next_leaf(INVALID_BLOCK_ID);
             overflow_leaf.insert_rid(rid);
             overflow_leaf.set_parent_id(leaf.block_id());
             disk_manager_->write_block(overflow_leaf.block_id(), overflow_leaf.data);
@@ -949,6 +1102,7 @@ private:
                 rids[insert_pos] = overflow_rid;
 
                 leaf.set_num_keys(n + 1);
+                disk_manager_->write_block(leaf.block_id(), leaf.data);
             }
             else
             { // leaf is full, need to split and insert
@@ -997,7 +1151,6 @@ private:
                 {
                     // key comes directly from old leaf
                     right_leaf.leaf_keys()[i] = l_keys[merged_pos];
-
                     right_leaf.leaf_rids()[i] = l_rids[merged_pos];
                 }
                 else if (merged_pos == insert_pos)
@@ -1039,18 +1192,17 @@ private:
             l_rids[insert_pos] = overflow_rid;
 
             // set the total number of keys (logical deletion)
-            leaf.set_num_keys(
-                static_cast<uint16_t>(split));
+            leaf.set_num_keys(static_cast<uint16_t>(split));
         }
 
         // update sibling chain (left's next leaf assigned to right)
         right_leaf.next_leaf() = leaf.next_leaf();
-
         leaf.next_leaf() = right_id;
+        leaf.set_leaf(true);
+        right_leaf.set_leaf(true);
 
         // write both leaves
         disk_manager_->write_block(leaf.block_id(), leaf.data);
-
         disk_manager_->write_block(right_id, right_leaf.data);
 
         // insert the new leaf into parent
@@ -1080,12 +1232,13 @@ private:
             new_root.internal_children()[0] = left_id;
             new_root.internal_children()[1] = right_id;
 
-            left.set_root(false);
-            left.set_parent_id(new_root_id);
             NodeType right;
             disk_manager_->read_block(right_id, right.data);
+            left.set_root(false);
+            left.set_parent_id(new_root_id);
             right.set_parent_id(new_root_id);
 
+            
             disk_manager_->write_block(left_id, left.data);
             disk_manager_->write_block(right_id, right.data);
             disk_manager_->write_block(new_root_id, new_root.data);

@@ -1,7 +1,6 @@
 #include "config.hpp"
 #include "storage_manager.hpp"
 #include "bplus_tree.hpp"
-#include "bplus_tree_bucket.hpp"
 #include <iostream>
 #include <iomanip>
 #include <string>
@@ -34,15 +33,20 @@ void run_pipeline(const std::string& dataset_path, float threshold) {
     // task 2: build B+ tree index
     auto t2_start = std::chrono::high_resolution_clock::now();
     BPlusTree<BLOCK_SIZE> tree(index_disk_path);
+    uint32_t inserted_count = 0;
 
     for (const auto& item : indexed_records) {
         tree.insert_key(item.second, item.first);
+        inserted_count++;
     }
     auto t2_end = std::chrono::high_resolution_clock::now();
     std::chrono::duration<double, std::milli> t2_build_ms = t2_end - t2_start;
 
     tree.report_task_2_statistics();
-    std::cout << "Tree Build Time:            " << t2_build_ms.count() << " ms\n\n";
+    std::cout << "Tree Build Time:            " << t2_build_ms.count() << " ms\n";
+    std::cout << "Records Inserted:           " << inserted_count << "\n";
+
+    tree.print_tree_structure();
 
     // task 3: query and deletion
     std::cout << "===============================================================\n";
@@ -60,6 +64,8 @@ void run_pipeline(const std::string& dataset_path, float threshold) {
 
     auto t3_retrieval_end = std::chrono::high_resolution_clock::now();
     std::chrono::duration<double, std::milli> t3_retrieval_ms = t3_retrieval_end - t3_retrieval_start;
+
+    std::cout << "Records retrieved by B+ Tree: " << matching_rids.size() << "\n";
 
     // Fetch records from storage to compute average and count unique/total data block accesses
     double sum_fg = 0.0;
@@ -96,9 +102,9 @@ void run_pipeline(const std::string& dataset_path, float threshold) {
     std::cout << "4. Average of \"FG_PCT_home\" returned:       " << std::fixed << std::setprecision(6) << avg_fg << "\n";
     std::cout << "5. Running time of B+ Tree retrieval:        " << std::setprecision(4) << t3_retrieval_ms.count() << " ms\n";
     std::cout << "6. Linear scan comparison:\n";
-    std::cout << "   • Data blocks accessed by linear scan:    " << linear_res.blocks_accessed << " blocks\n";
-    std::cout << "   • Running time of linear scan:            " << linear_res.duration_ms << " ms\n";
-    std::cout << "   • Speedup factor of B+ Tree:              " << (linear_res.duration_ms / (t3_retrieval_ms.count() > 0 ? t3_retrieval_ms.count() : 0.001)) << "x\n";
+    std::cout << "      Data blocks accessed by linear scan:    " << linear_res.blocks_accessed << " blocks\n";
+    std::cout << "      Running time of linear scan:            " << linear_res.duration_ms << " ms\n";
+    std::cout << "      Speedup factor of B+ Tree:              " << (linear_res.duration_ms / (t3_retrieval_ms.count() > 0 ? t3_retrieval_ms.count() : 0.001)) << "x\n";
     std::cout << "---------------------------------------------------------------\n";
 
     std::cout << "\n---------------------------------------------------------------\n";
@@ -109,101 +115,6 @@ void run_pipeline(const std::string& dataset_path, float threshold) {
     std::cout << "• Content of root node (keys):               ";
     tree.print_root_keys();
     std::cout << "\n===============================================================\n\n";
-}
-
-void run_ablation_study(const std::string& dataset_path) {
-    std::cout << "\n=========================================================================================================\n";
-    std::cout << "      COMPREHENSIVE ABLATION STUDY: MULTI-BLOCK SIZES & DUPLICATE KEY ARCHITECTURES                       \n";
-    std::cout << "=========================================================================================================\n";
-
-    std::cout << "\n### Multi-Block Size Comparison Table (Approach A: Standard B+ Tree)\n";
-    std::cout << "| Block Size (B) | Recs/Block | Data Blocks | Tree Height | Total Index Nodes | Index Accessed | Linear Time (ms) | B+ Tree Time (ms) |\n";
-    std::cout << "|---|---|---|---|---|---|---|---|\n";
-
-    auto test_b_size = [&](auto b_tag) {
-        constexpr size_t B = decltype(b_tag)::value;
-        std::string d_path = "storage/ablation_data_" + std::to_string(B) + ".bin";
-        std::string i_path = "storage/ablation_idx_" + std::to_string(B) + ".bin";
-        std::remove(d_path.c_str());
-        std::remove(i_path.c_str());
-
-        StorageManager<B> sm(d_path);
-        auto records = sm.load_data(dataset_path);
-
-        BPlusTree<B> tree(i_path);
-        for (const auto& r : records) tree.insert_key(r.second, r.first);
-
-        LinearScanResult l_res = sm.linear_scan(0.5f);
-
-        size_t idx_acc = 0;
-        auto t0 = std::chrono::high_resolution_clock::now();
-        auto rids = tree.search_strictly_greater(0.5f, idx_acc);
-        auto t1 = std::chrono::high_resolution_clock::now();
-        std::chrono::duration<double, std::milli> q_ms = t1 - t0;
-
-        std::cout << "| " << B << " B"
-                  << " | " << Block<B>::MAX_RECORDS
-                  << " | " << sm.get_disk_manager()->get_total_blocks()
-                  << " | " << tree.get_tree_height()
-                  << " | " << tree.get_total_nodes()
-                  << " | " << idx_acc
-                  << " | " << std::fixed << std::setprecision(2) << l_res.duration_ms << " ms"
-                  << " | " << q_ms.count() << " ms |\n";
-    };
-
-    test_b_size(std::integral_constant<size_t, 100>{});
-    test_b_size(std::integral_constant<size_t, 200>{});
-    test_b_size(std::integral_constant<size_t, 400>{});
-    test_b_size(std::integral_constant<size_t, 512>{});
-    test_b_size(std::integral_constant<size_t, 1024>{});
-    test_b_size(std::integral_constant<size_t, 2048>{});
-    test_b_size(std::integral_constant<size_t, 4096>{});
-
-    std::cout << "\n### Approach A vs. Approach B Comparison (at Block Size = 1024 B)\n";
-    {
-        constexpr size_t B = 1024;
-        std::string d_path = "storage/ablation_data_comp.bin";
-        std::string ia_path = "storage/ablation_ia.bin";
-        std::string ib_path = "storage/ablation_ib.bin";
-        std::string bkt_path = "storage/ablation_bkt.bin";
-
-        std::remove(d_path.c_str());
-        std::remove(ia_path.c_str());
-        std::remove(ib_path.c_str());
-        std::remove(bkt_path.c_str());
-
-        StorageManager<B> sm(d_path);
-        auto records = sm.load_data(dataset_path);
-
-        // Approach A
-        BPlusTree<B> treeA(ia_path);
-        for (const auto& r : records) treeA.insert_key(r.second, r.first);
-        size_t idxA = 0;
-        auto tA0 = std::chrono::high_resolution_clock::now();
-        auto ridsA = treeA.search_strictly_greater(0.5f, idxA);
-        auto tA1 = std::chrono::high_resolution_clock::now();
-        std::chrono::duration<double, std::milli> msA = tA1 - tA0;
-
-        // Approach B
-        BPlusTreeBucket<B> treeB(ib_path, bkt_path);
-        for (const auto& r : records) treeB.insert(r.second, r.first);
-        size_t idxB = 0, bktB = 0;
-        auto tB0 = std::chrono::high_resolution_clock::now();
-        auto ridsB = treeB.search_strictly_greater(0.5f, idxB, bktB);
-        auto tB1 = std::chrono::high_resolution_clock::now();
-        std::chrono::duration<double, std::milli> msB = tB1 - tB0;
-
-        std::cout << "| Metric | Approach A (Standard Duplicate Keys) | Approach B (Inverted Bucket List) |\n";
-        std::cout << "|---|---|---|\n";
-        std::cout << "| **Indexed Keys** | 26,552 keys | 363 unique keys |\n";
-        std::cout << "| **B+ Tree Nodes** | " << treeA.get_total_nodes() << " nodes | " << treeB.get_total_index_nodes() << " nodes (+ " << treeB.get_total_bucket_blocks() << " bucket blocks) |\n";
-        std::cout << "| **Tree Height (Levels)** | " << treeA.get_tree_height() << " levels | " << treeB.get_tree_height() << " levels |\n";
-        std::cout << "| **Index Nodes Accessed** | " << idxA << " nodes | " << idxB << " nodes (+ " << bktB << " bucket blocks) |\n";
-        std::cout << "| **Matching Records Returned** | " << ridsA.size() << " records | " << ridsB.size() << " records |\n";
-        std::cout << "| **Retrieval Time** | " << msA.count() << " ms | " << msB.count() << " ms |\n";
-    }
-
-    std::cout << "=========================================================================================================\n\n";
 }
 
 int main(int argc, char* argv[]) {
@@ -233,11 +144,6 @@ int main(int argc, char* argv[]) {
                           << "  --help                 Show this help message\n";
                 return 0;
             }
-        }
-
-        if (mode == "ablation") {
-            run_ablation_study(dataset);
-            return 0;
         }
 
         switch (block_size) {

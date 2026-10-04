@@ -57,7 +57,7 @@ int main() {
         size_t index_nodes_accessed = 0;
         auto q_start = std::chrono::high_resolution_clock::now();
 
-        std::vector<RecordID> matching_rids = tree.search_strictly_greater(0.5f, index_nodes_accessed);
+        std::vector<RecordID> matching_rids = tree.search_strictly_greater(0f, index_nodes_accessed);
 
         auto q_end = std::chrono::high_resolution_clock::now();
         std::chrono::duration<double, std::milli> q_time = q_end - q_start;
