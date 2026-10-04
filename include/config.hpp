@@ -8,7 +8,7 @@
 // Standard type definitions for DBMS components
 using block_id_t = uint32_t; // 4 bytes
 using slot_id_t  = uint16_t; // 2 bytes
-using key_t      = float;
+using index_key_t      = float;
 
 // Sentinel values
 constexpr block_id_t INVALID_BLOCK_ID = static_cast<block_id_t>(-1);

@@ -17,6 +17,6 @@ add_executable(sc3020_project
     src/disk_manager.cpp
 )
 
-if (NOT MSVC)
+if (MINGW)
     target_link_options(sc3020_project PRIVATE -static -static-libgcc -static-libstdc++)
 endif()

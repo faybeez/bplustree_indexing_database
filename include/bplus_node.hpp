@@ -29,15 +29,15 @@ struct BPlusNode
 
     // internal node capacity:
     // block size has to be at least: 1 node header + 1 key + 2 pointers
-    static_assert(BLOCK_SIZE >= HEADER_SIZE + sizeof(key_t) + 2 * sizeof(RecordID), "Block size too small for BPlusNode.");
+    static_assert(BLOCK_SIZE >= HEADER_SIZE + sizeof(index_key_t) + 2 * sizeof(RecordID), "Block size too small for BPlusNode.");
 
     // internal node capacity:
-    // Header(12) + n * sizeof(key_t) + (n+1) * sizeof(RecordID) <= BLOCK_SIZE
-    static constexpr size_t INTERNAL_N = (BLOCK_SIZE - HEADER_SIZE - sizeof(RecordID)) / (sizeof(key_t) + sizeof(RecordID));
+    // Header(12) + n * sizeof(index_key_t) + (n+1) * sizeof(RecordID) <= BLOCK_SIZE
+    static constexpr size_t INTERNAL_N = (BLOCK_SIZE - HEADER_SIZE - sizeof(RecordID)) / (sizeof(index_key_t) + sizeof(RecordID));
 
     // leaf node capacity:
-    // Header(12) + ptr to next leaf(sizeof(block_id_t)) + n * sizeof(key_t) + n * sizeof(RecordID) <= BLOCK_SIZE
-    static constexpr size_t LEAF_N = (BLOCK_SIZE - HEADER_SIZE - sizeof(block_id_t)) / (sizeof(key_t) + sizeof(RecordID));
+    // Header(12) + ptr to next leaf(sizeof(block_id_t)) + n * sizeof(index_key_t) + n * sizeof(RecordID) <= BLOCK_SIZE
+    static constexpr size_t LEAF_N = (BLOCK_SIZE - HEADER_SIZE - sizeof(block_id_t)) / (sizeof(index_key_t) + sizeof(RecordID));
 
     alignas(4) uint8_t data[BLOCK_SIZE]; // aligns to 4 bytes
 
@@ -69,23 +69,23 @@ struct BPlusNode
     void set_parent_id(block_id_t pid) { header().parent_id = pid; }
 
     // gets the pointer to the array of keys (internal node)
-    key_t *internal_keys()
+    index_key_t *internal_keys()
     {
-        return reinterpret_cast<key_t *>(data + HEADER_SIZE);
+        return reinterpret_cast<index_key_t *>(data + HEADER_SIZE);
     }
-    const key_t *internal_keys() const
+    const index_key_t *internal_keys() const
     {
-        return reinterpret_cast<const key_t *>(data + HEADER_SIZE);
+        return reinterpret_cast<const index_key_t *>(data + HEADER_SIZE);
     }
 
     // gets the pointer to the array of pointers to child nodes (internal node)
     block_id_t *internal_children()
     {
-        return reinterpret_cast<block_id_t *>(data + HEADER_SIZE + (INTERNAL_N * sizeof(key_t)));
+        return reinterpret_cast<block_id_t *>(data + HEADER_SIZE + (INTERNAL_N * sizeof(index_key_t)));
     }
     const block_id_t *internal_children() const
     {
-        return reinterpret_cast<const block_id_t *>(data + HEADER_SIZE + (INTERNAL_N * sizeof(key_t)));
+        return reinterpret_cast<const block_id_t *>(data + HEADER_SIZE + (INTERNAL_N * sizeof(index_key_t)));
     }
 
     // gets the pointer to the next leaf
@@ -99,23 +99,23 @@ struct BPlusNode
     }
 
     // gets the pointer to the array of keys (leaf node)
-    key_t *leaf_keys()
+    index_key_t *leaf_keys()
     {
-        return reinterpret_cast<key_t *>(data + HEADER_SIZE + sizeof(block_id_t));
+        return reinterpret_cast<index_key_t *>(data + HEADER_SIZE + sizeof(block_id_t));
     }
-    const key_t *leaf_keys() const
+    const index_key_t *leaf_keys() const
     {
-        return reinterpret_cast<const key_t *>(data + HEADER_SIZE + sizeof(block_id_t));
+        return reinterpret_cast<const index_key_t *>(data + HEADER_SIZE + sizeof(block_id_t));
     }
 
     // gets the pointer to the array of pointers to records (leaf node)
     RecordID *leaf_rids()
     {
-        return reinterpret_cast<RecordID *>(data + HEADER_SIZE + sizeof(block_id_t) + (LEAF_N * sizeof(key_t)));
+        return reinterpret_cast<RecordID *>(data + HEADER_SIZE + sizeof(block_id_t) + (LEAF_N * sizeof(index_key_t)));
     }
     const RecordID *leaf_rids() const
     {
-        return reinterpret_cast<const RecordID *>(data + HEADER_SIZE + sizeof(block_id_t) + (LEAF_N * sizeof(key_t)));
+        return reinterpret_cast<const RecordID *>(data + HEADER_SIZE + sizeof(block_id_t) + (LEAF_N * sizeof(index_key_t)));
     }
 
     void print_node_info() const

@@ -148,6 +148,8 @@ int main(int argc, char* argv[]) {
             }
         }
 
+        fs::create_directories("storage");
+
         switch (block_size) {
             case 100: run_pipeline<100>(dataset, threshold); break;
             case 200: run_pipeline<200>(dataset, threshold); break;

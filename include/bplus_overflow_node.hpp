@@ -27,7 +27,7 @@ struct OverflowNode
     static constexpr size_t HEADER_SIZE = sizeof(OverflowNodeHeader);
 
     // node capacity:
-    // Header(12) + n * sizeof(key_t) + (n+1) * sizeof(RecordID) <= BLOCK_SIZE
+    // Header(12) + n * sizeof(index_key_t) + (n+1) * sizeof(RecordID) <= BLOCK_SIZE
     static constexpr size_t N = (BLOCK_SIZE - HEADER_SIZE) / (sizeof(RecordID));
 
     alignas(4) uint8_t data[BLOCK_SIZE]; // aligns to 4 bytes
