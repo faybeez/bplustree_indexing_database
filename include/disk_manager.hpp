@@ -25,7 +25,7 @@ public:
 
     block_id_t allocate_block(const void* initial_data = nullptr);
 
-    bool delete_block(block_id_t block_id);
+    bool free_block(block_id_t block_id);
 
     bool is_block_free(block_id_t block_id) const
     {

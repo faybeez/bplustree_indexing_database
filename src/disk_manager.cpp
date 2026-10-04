@@ -119,7 +119,7 @@ block_id_t DiskManager::allocate_block(const void* initial_data) {
     return new_block_id;
 }
 
-bool DiskManager::delete_block(block_id_t block_id) {
+bool DiskManager::free_block(block_id_t block_id) {
     if (!file_.is_open() || block_id >= total_blocks_ || is_block_free(block_id))
         return false;
 
