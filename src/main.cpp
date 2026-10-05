@@ -110,9 +110,9 @@ void run_pipeline(const std::string& dataset_path, float threshold) {
     std::cout << "\n---------------------------------------------------------------\n";
     std::cout << "                  UPDATED B+ TREE STATISTICS                   \n";
     std::cout << "---------------------------------------------------------------\n";
-    std::cout << "• Number of nodes of updated B+ Tree:        " << tree.get_total_nodes() << "\n";
-    std::cout << "• Number of levels of updated B+ Tree:       " << tree.get_tree_height() << "\n";
-    std::cout << "• Content of root node (keys):               ";
+    std::cout << "Number of nodes of updated B+ Tree:        " << tree.get_total_nodes() << "\n";
+    std::cout << "Number of levels of updated B+ Tree:       " << tree.get_tree_height() << "\n";
+    std::cout << "Content of root node (keys):               ";
     tree.print_root_keys();
     std::cout << "\n===============================================================\n\n";
 

@@ -93,13 +93,25 @@ public:
         return true;
     }
 
-    // Logically delete a record from disk
+    // logically delete a record from disk
     bool delete_record(const RecordID& rid) {
         BlockType blk;
         if (!disk_manager_->read_block(rid.block_id, blk.data)) return false; // try and read the block containing the record
 
         if (!blk.delete_record(rid.slot_id)) return false;  // try and delete the record from the block (logical deletion using bitmap)
 
+        return disk_manager_->write_block(rid.block_id, blk.data); // write the updated block back to disk
+    }
+
+    // Logically deletes multiple records from a single block, given a vector of RIDs
+    bool delete_records(const block_id_t block_id, const std::vector<RecordID>& rids) {
+        BlockType blk;
+        if (!disk_manager_->read_block(rid.block_id, blk.data)) return false; // try and read the block containing the record
+
+        for (const auto& rid : rids) {
+            if (!blk.delete_record(rid.slot_id)) return false;  // try and delete the record from the block (logical deletion using bitmap)
+        }
+        
         return disk_manager_->write_block(rid.block_id, blk.data); // write the updated block back to disk
     }
 
