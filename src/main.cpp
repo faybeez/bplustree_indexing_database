@@ -46,17 +46,17 @@ void run_pipeline(const std::string& dataset_path, float threshold) {
     std::cout << "Tree Build Time:            " << t2_build_ms.count() << " ms\n";
     std::cout << "Records Inserted:           " << inserted_count << "\n";
 
-    tree.print_tree_structure();
+    // tree.print_tree_structure();
 
     // task 3: query and deletion
     std::cout << "===============================================================\n";
     std::cout << "   TASK 3: QUERY & DELETION (FG_PCT_home > " << std::fixed << std::setprecision(1) << threshold << ")\n";
     std::cout << "===============================================================\n";
 
-    // Step 1: Linear Scan Benchmark (on clean data disk)
+    // linear scan
     LinearScanResult linear_res = sm.linear_scan(threshold);
 
-    // Step 2: B+ Tree Retrieval Benchmark (on clean data disk)
+    // b+ tree retrieval
     size_t index_nodes_accessed = 0;
     auto t3_retrieval_start = std::chrono::high_resolution_clock::now();
 
@@ -67,7 +67,7 @@ void run_pipeline(const std::string& dataset_path, float threshold) {
 
     std::cout << "Records retrieved by B+ Tree: " << matching_rids.size() << "\n";
 
-    // Fetch records from storage to compute average and count unique/total data block accesses
+    // fetch records
     double sum_fg = 0.0;
     std::unordered_set<block_id_t> unique_data_blocks;
     Record rec;
@@ -81,7 +81,7 @@ void run_pipeline(const std::string& dataset_path, float threshold) {
 
     double avg_fg = matching_rids.empty() ? 0.0 : (sum_fg / matching_rids.size());
 
-    // Step 3: Deletion Commit (Tombstoning in Data Storage + Deletion in B+ Tree)
+    // deletion
     size_t deleted_records = 0;
     for (const auto& rid : matching_rids) {
         if (sm.delete_record(rid)) {
@@ -116,7 +116,7 @@ void run_pipeline(const std::string& dataset_path, float threshold) {
     tree.print_root_keys();
     std::cout << "\n===============================================================\n\n";
 
-        tree.print_tree_structure();
+    // tree.print_tree_structure();
 }
 
 int main(int argc, char* argv[]) {

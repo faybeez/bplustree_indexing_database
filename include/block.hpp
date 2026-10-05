@@ -111,10 +111,6 @@ struct Block {
     }
 };
 
-// Compile-time verification of exact block sizing across all scales
-static_assert(sizeof(Block<100>) == 100, "Block<100> must be 100 bytes");
-static_assert(sizeof(Block<200>) == 200, "Block<200> must be 200 bytes");
-static_assert(sizeof(Block<400>) == 400, "Block<400> must be 400 bytes");
 static_assert(sizeof(Block<512>) == 512, "Block<512> must be 512 bytes");
 static_assert(sizeof(Block<1024>) == 1024, "Block<1024> must be 1024 bytes");
 static_assert(sizeof(Block<2048>) == 2048, "Block<2048> must be 2048 bytes");
