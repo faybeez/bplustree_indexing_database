@@ -200,7 +200,7 @@ bool DiskManager::save_free_list()
 {
     if (!free_list_enabled_)
         return true;
-        
+
     std::ofstream free_file(free_list_filepath_,std::ios::out | std::ios::trunc);
 
     if (!free_file.is_open())
@@ -246,7 +246,7 @@ bool DiskManager::load_free_list()
         // ignore invalid
         if (block_id >= total_blocks_)
         {
-            std::cerr << "Ignoring invalid free block ID: " << block_id << "\n";
+            // std::cerr << "Ignoring invalid free block ID: " << block_id << "\n";
             continue;
         }
 

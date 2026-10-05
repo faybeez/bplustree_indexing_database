@@ -80,7 +80,7 @@ struct Record
         fg3_pct_home = NULL_FLOAT;
     }
 
-    // Parse a TSV row from games.txt
+    // parse a TSV row from games.txt
     static Record from_tsv(const std::string &line)
     {
         Record rec;
@@ -90,7 +90,7 @@ struct Record
 
         while (std::getline(ss, token, '\t'))
         {
-            // Trim carriage return or spaces
+            // trim whitespace or return cases
             while (!token.empty() && (token.back() == '\r' || token.back() == ' '))
             {
                 token.pop_back();

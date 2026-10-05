@@ -24,7 +24,7 @@ struct Block {
     static constexpr size_t HEADER_SIZE = sizeof(BlockHeader);
     static constexpr size_t RECORD_SIZE = sizeof(Record);
     
-    // First estimate capacity
+    // estimate capacity
     static constexpr size_t RAW_MAX = (BLOCK_SIZE >= HEADER_SIZE)
         ? ((BLOCK_SIZE - HEADER_SIZE + RECORD_SIZE - 1) / RECORD_SIZE)
         : 0;
@@ -32,7 +32,7 @@ struct Block {
     // bitmap bytes - add 31 to simulate ceiling function
     static constexpr size_t BITMAP_BYTES = ((RAW_MAX + 31) / 32) * 4;
 
-    // True MAX_RECORDS accounting for bitmap size inside the header area (floor division)
+    // real max records accounting for bitmap size inside the header area (floor division)
     static constexpr size_t MAX_RECORDS = (BLOCK_SIZE >= HEADER_SIZE + BITMAP_BYTES)
                                         ? ((BLOCK_SIZE - HEADER_SIZE - BITMAP_BYTES) / RECORD_SIZE)
                                         : 0;

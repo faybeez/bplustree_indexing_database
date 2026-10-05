@@ -4,6 +4,16 @@ This repository contains the complete implementation of a disk-based storage com
 
 The system is implemented in **Modern C++ (C++17)** with zero external dependencies, providing deterministic byte-level disk simulation, precise block I/O access tracking, and empirical benchmarking on historical NBA game data (`games.txt`).
 
+To directly run - use these commands in the parent directory:
+
+```powershell
+# Windows
+.\sc3020_project.exe --block-size 1024
+
+# macOS / Linux
+./sc3020_project --block-size 1024
+```
+
 ---
 
 ## Environmental Dependencies & Prerequisites
@@ -78,44 +88,20 @@ cmake --build . --config Release
 ## How to Use the Codebase
 
 ### 1. Running the Default Tasks 1, 2, 3 Pipeline
-By default, the program runs the full end-to-end pipeline with **Block Size = 400 bytes**:
+By default, the program runs the full end-to-end pipeline with **Block Size = 1024 bytes**:
 
 ```powershell
 # Windows
-.\sc3020_project.exe --block-size 400
+.\sc3020_project.exe --block-size 1024
 
 # macOS / Linux
-./sc3020_project --block-size 400
+./sc3020_project --block-size 1024
 ```
 
 **Output provided**:
 * Task 1 Storage statistics (record size, record count, records per block, total blocks).
 * Task 2 B+ Tree statistics (parameter $n$, total nodes, tree height, root keys).
 * Task 3 Query and deletion results (index nodes accessed, data blocks accessed, games deleted, average `FG_PCT_home`, execution time comparison against linear scan, updated B+ tree statistics).
-
----
-
-### 2. Running Custom Queries for TA / Viva Demonstration
-During the lab demonstration (viva), the TA may ask you to modify parameters on the fly. The executable accepts clean CLI arguments:
-
-```powershell
-# Test with Block Size = 200 bytes
-.\sc3020_project.exe --block-size 200
-
-# Test with Block Size = 512 bytes
-.\sc3020_project.exe --block-size 512
-
-# Test with a different query threshold (e.g., FG_PCT_home > 0.6)
-.\sc3020_project.exe --block-size 400 --threshold 0.6
-
-# Test on a different dataset file
-.\sc3020_project.exe --dataset path/to/other_games.txt
-```
-
-To view all available options:
-```powershell
-.\sc3020_project.exe --help
-```
 
 ---
 
