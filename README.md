@@ -1,6 +1,6 @@
-# SC3020 / CZ4031 Project 1: Database Storage & B+ Tree Indexing Engine
+# Database Storage & B+ Tree Indexing Engine
 
-This repository contains the complete implementation of a disk-based storage component and B+ tree indexing engine designed for **SC3020 / CZ4031 Database System Principles**.
+This repository contains the complete implementation of a disk-based storage component and B+ tree indexing engine designed for **SC3020 Database System Principles**.
 
 The system is implemented in **Modern C++ (C++17)** with zero external dependencies, providing deterministic byte-level disk simulation, precise block I/O access tracking, and empirical benchmarking on historical NBA game data (`games.txt`).
 
@@ -8,10 +8,10 @@ To directly run - use these commands in the parent directory:
 
 ```powershell
 # Windows
-.\sc3020_project.exe --block-size 1024
+.\program.exe --block-size 1024
 
 # macOS / Linux
-./sc3020_project --block-size 1024
+./program --block-size 1024
 ```
 
 ---
@@ -38,10 +38,10 @@ If you have MinGW-w64 installed:
 
 ```powershell
 # Navigate to the project root
-cd c:\Users\user\Projects\2026\sc3020-project-1
+cd c:\Users\user\Projects\2026\bplustree_indexing_database
 
 # Compile with static runtime linking (produces standalone executable)
-g++ -std=c++17 -O3 -static -static-libgcc -static-libstdc++ -Iinclude src/disk_manager.cpp src/main.cpp -o sc3020_project.exe
+g++ -std=c++17 -O3 -static -static-libgcc -static-libstdc++ -Iinclude src/disk_manager.cpp src/main.cpp -o program.exe
 ```
 
 ### Option B: macOS
@@ -53,7 +53,7 @@ Open Terminal and run:
 xcode-select --install
 
 # Compile using clang++
-clang++ -std=c++17 -O3 -Iinclude src/disk_manager.cpp src/main.cpp -o sc3020_project
+clang++ -std=c++17 -O3 -Iinclude src/disk_manager.cpp src/main.cpp -o program
 ```
 
 ### Option C: Linux (Ubuntu / Debian)
@@ -65,7 +65,7 @@ Open Terminal and run:
 sudo apt-get update && sudo apt-get install -y build-essential
 
 # Compile using g++
-g++ -std=c++17 -O3 -Iinclude src/disk_manager.cpp src/main.cpp -o sc3020_project
+g++ -std=c++17 -O3 -Iinclude src/disk_manager.cpp src/main.cpp -o program
 ```
 
 ### Option D: Cross-Platform CMake
@@ -92,10 +92,10 @@ By default, the program runs the full end-to-end pipeline with **Block Size = 10
 
 ```powershell
 # Windows
-.\sc3020_project.exe --block-size 1024
+.\program.exe --block-size 1024
 
 # macOS / Linux
-./sc3020_project --block-size 1024
+./program --block-size 1024
 ```
 
 **Output provided**:
@@ -108,7 +108,7 @@ By default, the program runs the full end-to-end pipeline with **Block Size = 10
 ## Codebase Architecture & File Structure
 
 ```
-sc3020-project-1/
+bplustree_indexing_database/
 ├── CMakeLists.txt              # Cross-platform CMake configuration
 ├── README.md                   # Complete user, developer, and installation guide
 ├── games.txt                   # Raw NBA dataset (26,651 records, 2003-2022)
